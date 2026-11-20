@@ -1,0 +1,54 @@
+{
+  "mqtt": ["tech", "192.168.1.15"],
+  "syslog": ["192.168.1.2"],
+  "topics": { "root": "home", "sout": "home/s_out/" },
+  "can": { "addr": 15 },
+  "modbus": {
+    "airset": {
+      "baud": 9600, "serial": "8N1",
+      "poll": { "regs": [[65, 79]], "delay": 5000 },
+      "par": {
+        "$exttemp": { "reg": 65, "type": "x10" },
+        "$exthum":  { "reg": 66, "type": "x10" },
+        "$rain":     { "reg": 67, "type": "u8l",
+                       "map": { "cmd": [["OFF", 10], ["ON", 11]], "val": null } },
+        "heathi":    { "reg": 68, "type": "x10" },
+        "heatlow":   { "reg": 69, "type": "x10" },
+        "heat1":     { "reg": 70, "type": "u8l",
+                       "map": { "cmd": [["OFF", 0], ["ON", 1]] } },
+        "heat2":     { "reg": 71, "type": "u8l",
+                       "map": { "cmd": [["OFF", 0], ["ON", 1]] } },
+        "$heat1on":  { "reg": 72, "type": "u8l",
+                       "map": { "cmd": [["OFF", 0], ["ON", 1]] } },
+        "$heat2on":  { "reg": 73, "type": "u8l",
+                       "map": { "cmd": [["OFF", 0], ["ON", 1]] } },
+        "snowtime":  { "reg": 74, "type": "u16" },
+        "left1":     { "reg": 75, "type": "u16" },
+        "left2":     { "reg": 76, "type": "u16" },
+        "snowdelay1": { "reg": 77, "type": "u16" },
+        "snowdelay2": { "reg": 78, "type": "u16" },
+        "maxsnow":   { "reg": 79, "type": "u16" }
+      }
+    }
+  },
+  "items": {
+    "vent": [
+      14,
+      [222, "airset",
+        {
+          "$exttemp": { "emit": "${sout}exttemp" },
+          "$rain":    { "emit": "${sout}rain" },
+          "heat1":    { "emit": "${sout}vent/heat1/cmd", "@V": null },
+          "heat2":    { "emit": "${sout}vent/heat2/cmd", "@V": null },
+          "$heat1on": { "emit": "${sout}vent/heat1on/$action" },
+          "$heat2on": { "emit": "${sout}vent/heat2on/$action" },
+          "heathi":   { "emit": "${sout}vent/heathi/set", "@V": null },
+          "heatlow":  { "emit": "${sout}vent/heatlow/set", "@V": null },
+          "snowtime": { "emit": "${sout}vent/$snowtime", "@V": null },
+          "left1":    { "emit": "${sout}vent/left1/set", "@V": null },
+          "left2":    { "emit": "${sout}vent/left2/set", "@V": null }
+        }
+      ]
+    ]
+  }
+}

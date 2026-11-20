@@ -1,0 +1,46 @@
+{
+  "mqtt": ["floor1", "192.168.1.10"],
+  "topics": { "root": "home" },
+  "dmx": [3, 30],
+  "items": {
+    "lamp_living": [0, 5],
+    "led_living": [1, 9],
+    "lights_living": [7, ["lamp_living", "led_living"]]
+  },
+  "in": [
+    {
+      "#": 56, "T": 0, "act": [
+        {
+          "map": [128, 640],
+          "click":  { "item": "lamp_living", "icmd": "ON" },
+          "dclick": { "item": "led_living", "icmd": "ON" },
+          "tclick": { "item": "lights_living", "icmd": "REST" },
+          "rpcmd":  { "item": "lamp_living", "icmd": "%+4" }
+        },
+        {
+          "map": [641, 1024],
+          "click":  { "item": "lamp_living", "icmd": "OFF" },
+          "dclick": { "item": "led_living", "icmd": "OFF" },
+          "tclick": { "item": "lights_living", "icmd": "HALT" },
+          "rpcmd":  { "item": "lamp_living", "icmd": "%-4" }
+        }
+      ]
+    },
+    {
+      "#": 57, "T": 0, "act": [
+        {
+          "map": [128, 640],
+          "click":  { "item": "led_living", "icmd": "ON" },
+          "rpcmd":  { "item": "led_living/sat", "icmd": "%+4" },
+          "rpcmd2": { "item": "led_living/hue", "icmd": "%+4" }
+        },
+        {
+          "map": [641, 1024],
+          "click":  { "item": "led_living", "icmd": "OFF" },
+          "rpcmd":  { "item": "led_living/sat", "icmd": "%-4" },
+          "rpcmd2": { "item": "led_living/hue", "icmd": "%-4" }
+        }
+      ]
+    }
+  ]
+}

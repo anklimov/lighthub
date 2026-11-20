@@ -1,0 +1,44 @@
+{
+  "mqtt": ["floor2", "192.168.1.12"],
+  "syslog": ["192.168.1.2"],
+  "topics": { "root": "home", "sout": "home/s_out/" },
+  "can": { "addr": 12 },
+  "items": {
+    "water2":     [6, 22],
+    "waterall":   [6, 11],
+    "beeper":     [6, 23],
+    "fire":       [[7, 100], ["beeper"]],
+    "alarmext":   [[7, 111], ["beeper"]],
+    "alarmint":   [[7, 112], ["beeper"]],
+    "test":       [7, [ { "can": [0, 100] } ]],
+    "dark":       [7, ["lamp_hall2"]],
+    "lamp_hall2": [0, 9]
+  },
+  "in": [
+    {
+      "#": 54, "T": 0,
+      "emit": "${sout}leak21",
+      "item": "water2/cmd",
+      "scmd": { "icmd": "ON" },
+      "can": [0, 107, "cmd", 21]
+    },
+    {
+      "#": 55, "T": 0,
+      "emit": "${sout}leak22",
+      "item": "water2/cmd",
+      "scmd": { "icmd": "ON" },
+      "can": [0, 107, "cmd", 22]
+    },
+    {
+      "#": 44, "T": 0,
+      "emit": "home/in/fire/3/cmd",
+      "item": "fire/3/cmd",
+      "can": [0, 100, "cmd", 3]
+    },
+    {
+      "#": 7, "T": 0,
+      "item": "dark/cmd",
+      "scmd": { "icmd": "XON 60000" }
+    }
+  ]
+}

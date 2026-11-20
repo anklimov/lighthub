@@ -51,9 +51,11 @@ Scalability of Lighthub is virtually unlimited: Setup so many controllers you ne
 
 # Documentation
 * [In-repo documentation index](documentation/README.md) (RU): JSON configuration, channel types, MQTT API, CLI, integrations (CAN, Modbus, 1-Wire, HA/OpenHAB), hardware
+* [Implementation example](documentation/implementation_example.md) (RU): end-to-end cookbook — from a single controller to a distributed fault-tolerant setup (CAN, dual brokers, HA)
+* [Configuration examples](documentation/examples/README.md): ready-to-adapt JSON samples, leveled easy/complex
 * [Russian-language Wiki](https://www.lazyhome.ru/dokuwiki/doku.php)
 * [Developer documentation site](https://anklimov.github.io/) (Doxygen + developer notes)
-* [Browser Plugin for searching and configure controllers](https://github.com/anklimov/zeroconf-lighthub) 
+* [Browser Plugin for searching and configure controllers](https://github.com/anklimov/zeroconf-lighthub)
 * [Release notes](https://github.com/anklimov/lighthub/releases)
 
 # Platforms specific details:

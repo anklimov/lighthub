@@ -1,0 +1,44 @@
+{
+  "mqtt": ["floor1", "192.168.1.10"],
+  "syslog": ["192.168.1.2"],
+  "topics": { "root": "home" },
+  "can": { "addr": 11 },
+  "items": {
+    "tzal": [
+      [13, 6],
+      [
+        [150, 5, 5, 60, 240, 128],
+        { "item": "rflzal/set" },
+        { "can": [14, 5, "set", 1] }
+      ],
+      21, 526
+    ],
+    "rflzal": [16, [-29, 1800], 255, 1],
+    "rzal":   [16, [-7, 1800], 255, 513],
+    "tbedr1": [
+      13,
+      [
+        [150, 5, 5, 60, 240, 128],
+        { "item": "rbedr1/set" },
+        { "emit": "home/s_out/tbedr1/settemp" }
+      ],
+      22, 526
+    ],
+    "rbedr1": [16, [-26, 1800], 255, 513],
+    "fire":      [[7, 100], ["beeper"]],
+    "alarm_int": [[7, 112], ["beeper"]],
+    "beeper":    [6, 23]
+  },
+  "in": [
+    {
+      "#": 44, "T": 0,
+      "emit": "home/in/fire/11/cmd",
+      "item": "fire/11/cmd",
+      "can": [0, 100, "cmd", 11]
+    },
+    {
+      "#": 34, "T": 0, "emit": "door_state",
+      "rcmd": { "item": "alarm_int/cmd", "icmd": "XON 2500", "ecmd": "OFF" }
+    }
+  ]
+}

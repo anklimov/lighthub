@@ -1,0 +1,20 @@
+{
+  "mqtt": ["floor1", "192.168.1.10"],
+  "topics": { "root": "home" },
+  "items": {
+    "lock_open":       [6, 24],
+    "lock_close":      [6, 25],
+    "lock_open_close": [6, 26],
+    "alarm_int":       [7, ["siren"]],
+    "siren":           [6, 23]
+  },
+  "in": [
+    {
+      "#": 34, "T": 0, "emit": "door_state",
+      "rcmd": { "item": "alarm_int/cmd", "icmd": "XON 2500", "ecmd": "OFF" }
+    },
+    { "#": 36, "T": 0, "emit": "lock_error", "repeat": true },
+    { "#": 38, "T": 0, "emit": "lock_bolt",  "repeat": true },
+    { "#": 40, "T": 0, "emit": "lock_latch", "repeat": true }
+  ]
+}

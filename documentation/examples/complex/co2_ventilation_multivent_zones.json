@@ -1,0 +1,85 @@
+{
+  "mqtt": ["tech", "192.168.1.15"],
+  "syslog": ["192.168.1.2"],
+  "topics": { "root": "home", "bcst": "in", "sout": "home/s_out/" },
+  "can": { "addr": 15 },
+  "modbus": {
+    "airset": {
+      "baud": 9600, "serial": "8N1",
+      "poll": { "regs": [[0, 4], [41, 48], [65, 67]], "delay": 2000 },
+      "par": {
+        "onoff":    { "reg": 41, "id": 1 },
+        "fanspeed": { "reg": 42, "id": 2 },
+        "acmode":   { "reg": 43, "type": "u8", "map": {} },
+        "tset":     { "reg": 44, "id": 2 },
+        "$t_ext":   { "reg": 32, "type": "100" },
+        "$exttemp": { "reg": 65, "type": "x10" },
+        "$exthum":  { "reg": 66, "type": "x10" },
+        "$rain":    { "reg": 67, "type": "u8l",
+                      "map": { "cmd": [["OFF", 10], ["ON", 11]], "val": null } },
+        "fault":    { "reg": 48 }
+      }
+    },
+    "s8": {
+      "baud": 9600, "serial": "8N1",
+      "poll": { "regs": [[0, 1]], "delay": 11000 },
+      "par": {
+        "co2": { "reg": 0, "type": "u16",
+                 "map": { "val": [0, 10000, 0, 2000] }, "id": 17 }
+      }
+    }
+  },
+  "items": {
+    "vent": [
+      14,
+      [222, "airset",
+        {
+          "onoff":    { "emit": "${sout}vent/cmd" },
+          "fanspeed": { "emit": "${sout}vent/fan" },
+          "acmode":   { "emit": "${sout}vent/mode", "@V": null },
+          "tset":     { "emit": "${sout}vent/set" },
+          "$t_ext":   { "emit": "${sout}vent/t_ext" },
+          "$exttemp": { "emit": "${sout}exttemp", "can": [0, 210, 18] },
+          "$exthum":  { "emit": "${sout}exthum", "can": [0, 102] },
+          "$rain":    { "emit": "${sout}rain", "can": [0, 103] },
+          "fault":    { "emit": "${sout}vent/fault" }
+        }
+      ]
+    ],
+    "s8bedr": [
+      14,
+      [51, "s8",
+        {
+          "co2": { "emit": "${sout}s8bedr/val", "item": "co2bedr/val" }
+        }
+      ]
+    ],
+    "vents": [
+      [18, 3],
+      {
+        "":      { "V": 100, "item": "vent/set", "cmd": 1 },
+        "bedr":  { "V": 150, "can": [12, 42, "set"], "cmd": 1 },
+        "cab":   { "V": 150, "can": [12, 41, "set"], "cmd": 1 }
+      }
+    ],
+    "co2bedr": [
+      [13, 321],
+      [
+        [-0.5, 0.01, 0, 100, 250, 0],
+        { "item": "vents/bedr/fan" },
+        { "emit": "home/s_out/co2bedr/setvoc" }
+      ],
+      600, 20
+    ],
+    "co2cab": [
+      [13, 322],
+      [
+        [-0.5, 0.01, 0, 100, 250, 0],
+        { "item": "vents/cab/fan" },
+        {}
+      ],
+      600, 20
+    ],
+    "agbedr": [3, 4]
+  }
+}

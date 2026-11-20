@@ -165,19 +165,19 @@
 ## 📚 Как использовать обновленную документацию
 
 ### Для новых пользователей:
-1. Начните с [mqtt\_quick\_reference.md](mqtt_quick_reference.md) (шпаргалка)
-2. Затем изучите [mqtt\_api\_reference.md](mqtt_api_reference.md) (полный справочник)
-3. Используйте примеры из [configuration\_examples.md](configuration_examples.md)
+1. Начните с [mqtt\_quick\_reference.md](../core/mqtt_quick_reference.md) (шпаргалка)
+2. Затем изучите [mqtt\_api\_reference.md](../core/mqtt_api_reference.md) (полный справочник)
+3. Используйте примеры из [configuration\_examples.md](../core/configuration_examples.md)
 
 ### Для опытных пользователей:
-1. Обновите топики согласно [mqtt\_api\_reference.md](mqtt_api_reference.md)
-2. Изучите новые суффиксы в [suffixes\_reference\_v2.md](suffixes_reference_v2.md)
+1. Обновите топики согласно [mqtt\_api\_reference.md](../core/mqtt_api_reference.md)
+2. Изучите новые суффиксы в [suffixes\_reference\_v2.md](../core/suffixes_reference.md)
 3. Используйте HTTP API для альтернативного управления
 
 ### Для интеграций (Home Assistant, Node-Red, etc.):
 1. Изучите структуру топиков: `root/[id или bcst или out]/item/[subitem]/suffix`
-2. Используйте примеры из [mqtt\_api\_reference.md](mqtt_api_reference.md)
-3. Используйте [mqtt\_quick\_reference.md](mqtt_quick_reference.md) как шпаргалку
+2. Используйте примеры из [mqtt\_api\_reference.md](../core/mqtt_api_reference.md)
+3. Используйте [mqtt\_quick\_reference.md](../core/mqtt_quick_reference.md) как шпаргалку
 
 ---
 
@@ -191,12 +191,12 @@
 
 ## 🔗 Навигация
 
-- **Быстрый старт**: [START\_HERE.md](START_HERE.md)
-- **Полный индекс**: [README.md](README.md)
-- **Шпаргалка**: [mqtt\_quick\_reference.md](mqtt_quick_reference.md)
-- **MQTT справочник**: [mqtt\_api\_reference.md](mqtt_api_reference.md)
-- **Суффиксы**: [suffixes\_reference\_v2.md](suffixes_reference_v2.md)
-- **Конфигурация**: [light\_hub\_полное\_инженерное\_описание\_json\_конфигурации\_v2.md](light_hub_полное_инженерное_описание_json_конфигурации_v2.md)
+- **Быстрый старт**: [START\_HERE.md](../README.md)
+- **Полный индекс**: [README.md](../README.md)
+- **Шпаргалка**: [mqtt\_quick\_reference.md](../core/mqtt_quick_reference.md)
+- **MQTT справочник**: [mqtt\_api\_reference.md](../core/mqtt_api_reference.md)
+- **Суффиксы**: [suffixes\_reference\_v2.md](../core/suffixes_reference.md)
+- **Конфигурация**: [light\_hub\_полное\_инженерное\_описание\_json\_конфигурации\_v2.md](../core/light_hub_полное_инженерное_описание_json_конфигурации_v2.md)
 
 ---
 

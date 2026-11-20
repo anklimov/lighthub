@@ -1,0 +1,13 @@
+{
+  "mqtt": [
+    ["floor1", "192.168.1.2"],
+    ["floor1", "203.0.113.10"]
+  ],
+  "syslog": ["203.0.113.10"],
+  "topics": { "root": "home" },
+  "can": { "addr": 11 },
+  "items": {
+    "lamp_living": [0, 5],
+    "lights_living": [7, ["lamp_living"]]
+  }
+}

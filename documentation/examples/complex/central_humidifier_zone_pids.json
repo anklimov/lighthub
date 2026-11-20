@@ -1,0 +1,53 @@
+{
+  "mqtt": ["tech", "192.168.1.15"],
+  "syslog": ["192.168.1.2"],
+  "topics": { "root": "home", "sout": "home/s_out/" },
+  "can": { "addr": 15 },
+  "items": {
+    "hum": [
+      [21, 2],
+      [
+        [22, 29, 61, 200, 600, 11, 20, 50],
+        {
+          "bedr":  { "N": 1, "pin": 27 },
+          "kitchen": { "N": 1, "pin": 25 },
+          "hall":  { "N": 2, "pin": 33 },
+          "study": { "N": 1, "pin": 32 }
+        },
+        { "item": "pumpctr" },
+        { "emit": "home/in/panels/alm17/set", "can": [0, 210, 14] }
+      ],
+      255, 2
+    ],
+    "pumpctr": [20, [0.0166, 1], 0, 0],
+    "humbedr": [
+      [13, 411],
+      [
+        [10, 0, 0, 50, 250, 40],
+        { "item": "hum/bedr/set", "can": [12, 21, 24] },
+        { "can": [12, 21, 16] }
+      ],
+      40, 2
+    ],
+    "humhall": [
+      [13, 421],
+      [
+        [10, 0, 0, 50, 250, 40],
+        { "item": "hum/hall/set" },
+        { "emit": "home/s_out/humhall/sethum" }
+      ],
+      40, 2
+    ],
+    "humstudy": [
+      [13, 432],
+      [
+        [10, 0, 0, 50, 250, 0],
+        { "item": "hum/study/set", "can": [13, 32, 24] },
+        {}
+      ],
+      40, 2
+    ],
+    "fire":  [[7, 100], ["beeper"]],
+    "beeper": [6, 23]
+  }
+}
