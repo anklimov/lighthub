@@ -641,7 +641,7 @@ itemCmd out_Modbus::findRegister(uint16_t registerNum, uint16_t posInBuffer, uin
                                                     aJsonObject *lastMeasured = getLastMeasured(execObj); 
                                                     if (lastMeasured)
                                                     { 
-                                                                if   (lastMeasured->valueint == param && !(lastMeasured->subtype & LM_VALUE_EMPTY))
+                                                                if   ((lastMeasured->valueint == param) && !(lastMeasured->subtype & LM_VALUE_EMPTY))
                                                                       {
                                                                         //if recurrent call but value was readed before
                                                                        if (!doExecution && !(lastMeasured->subtype & LM_VALUE_OUTDATED)) 
