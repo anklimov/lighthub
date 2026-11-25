@@ -8,23 +8,23 @@
 ## Содержание
 
 1. [Выходные модули (Out)](#выходные-модули)
-   - [out\_Multivent](#out_multivent---многоканальный-кондиционер-вентиляция)
-   - [out\_AC](#out_ac---управление-кондиционером)
-   - [out\_PID](#out_pid---пид-регулятор)
-   - [out\_Relay](#out_relay---электромагнитное-реле)
-   - [out\_PWM](#out_pwm---широтно-импульсная-модуляция)
-   - [out\_DMX](#out_dmx---dmx512-управление-светом)
-   - [out\_Motor](#out_motor---управление-двигателем)
-   - [out\_Elevator](#out_elevator---управление-лифтом)
-   - [out\_Humidifier](#out_humidifier---управление-увлажнителем)
-   - [out\_Counter](#out_counter---автосуммирующий-счётчик)
-   - [out\_SPILed](#out_spiled---управление-светодиодами)
-   - [out\_Mercury](#out_mercury---счётчик-меркурий)
-   - [out\_Sprinkler](#out_sprinkler---система-полива)
-   - [out\_UARTBridge](#out_uartbridge---uart-мост)
+   - [out\_Multivent](#out_multivent--многоканальный-кондиционервентиляция)
+   - [out\_AC](#out_ac--управление-кондиционером)
+   - [out\_PID](#out_pid--pid-регулятор)
+   - [out\_Relay](#out_relay--электромагнитное-реле)
+   - [out\_PWM](#out_pwm--широтно-импульсная-модуляция)
+   - [out\_DMX](#out_dmx--dmx512-управление-светом)
+   - [out\_Motor](#out_motor--управление-двигателем)
+   - [out\_Elevator](#out_elevator--управление-лифтом)
+   - [out\_Humidifier](#out_humidifier--управление-увлажнителем)
+   - [out\_Counter](#out_counter--счётчик)
+   - [out\_SPILed](#out_spiled--управление-светодиодами)
+   - [out\_Mercury](#out_mercury--счётчик-меркурий)
+   - [out\_Sprinkler](#out_sprinkler--система-полива)
+   - [out\_UARTBridge](#out_uartbridge--uart-мост)
 
 2. [Входные модули (In)](#входные-модули)
-   - [in\_CCS811\_HDC1080](#in_ccs811_hdc1080---датчик-качества-воздуха)
+   - [in\_CCS811\_HDC1080](#in_ccs811_hdc1080--датчик-качества-воздуха)
 
 ---
 

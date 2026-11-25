@@ -241,14 +241,6 @@ void out_sprinkler::turnOffValves()
   dren(false);
 }
 
-//void out_sprinkler::notifyState(short state)
-//{
-//  if (!gatesObj) return;
-//  setValToJson(gatesObj, "@state", (long)state);
-//  publishNumericState("$state", state);
-//}
-
-
 
 void  out_sprinkler::notifyState(short state)
 {
@@ -256,7 +248,7 @@ char val[16];
 long fault = 0;
 
   if (!gatesObj) return;
-  setValToJson(gatesObj, "@state", (long)state);
+  ///setValToJson(gatesObj, "@state", (long)state);
 aJsonObject * rootCfg = aJson.getObjectItem(gatesObj, "");
 if (!rootCfg) rootCfg = gatesObj;
 aJsonObject * faultObj = aJson.getObjectItem(rootCfg, "onFault");
@@ -322,7 +314,7 @@ publishTopic(item->itemArr->name,val,"/$state");
 int out_sprinkler::moveToState(sprinklerState nextState)
 {
   if (!gatesObj) return 0;
-
+  int state = getIntFromJson(gatesObj, "@state", SP_UNKNOWN);
   switch (nextState)
   {
     case SP_OFF:
@@ -361,7 +353,11 @@ int out_sprinkler::moveToState(sprinklerState nextState)
       break;    
   }
 
-  notifyState(nextState);
+  if (state != nextState) {
+    notifyState(nextState);
+    setValToJson(gatesObj, "@state", (long)nextState);
+  }
+  
   return 1;
 }
 
@@ -519,13 +515,13 @@ int out_sprinkler::Poll(short cause)
       {
         state = SP_FULL;
         setValToJson(gatesObj, "@state", (long)state);
-        notifyState(state);
+        notifyState(state); //check why not move to state here
       }
       else
       {
         state = SP_DREN_ON;
         setValToJson(gatesObj, "@timer", (long)now);
-        setValToJson(gatesObj, "@state", (long)state);
+        ///setValToJson(gatesObj, "@state", (long)state);
         moveToState(SP_DREN_ON);
       }
       break;
@@ -535,13 +531,13 @@ int out_sprinkler::Poll(short cause)
       {
         state = SP_DREN_OPERATE;
         setValToJson(gatesObj, "@timer", (long)now);
-        setValToJson(gatesObj, "@state", (long)state);
+        ///setValToJson(gatesObj, "@state", (long)state);
         moveToState(SP_DREN_OPERATE);
       }
       else if (isTimeOver(timer, now, DRENAGE_ON_TIME))
       {
         state = SP_DREN_EMPTY;
-        setValToJson(gatesObj, "@state", (long)state);
+        ///setValToJson(gatesObj, "@state", (long)state);
         moveToState(SP_DREN_EMPTY);
       }
       break;
@@ -550,20 +546,20 @@ int out_sprinkler::Poll(short cause)
       if (!fbDren)
       {
         state = SP_DREN_EMPTY;
-        setValToJson(gatesObj, "@state", (long)state);
+        ///setValToJson(gatesObj, "@state", (long)state);
         moveToState(SP_DREN_EMPTY);
       }
       else if (wMax)
       {
         state = SP_FULL;
-        setValToJson(gatesObj, "@state", (long)state);
+        ///setValToJson(gatesObj, "@state", (long)state);
         moveToState(SP_FULL);
       }
       else if (fbPump) setValToJson(gatesObj, "@timer", (long)now);
       else if (isTimeOver(timer, now, DRENAGE_MAX_TIME))
       {
         state = SP_FAULT_DREN;
-        setValToJson(gatesObj, "@state", (long)state);
+        ///setValToJson(gatesObj, "@state", (long)state);
         moveToState(SP_FAULT_DREN);
       }
       break;
@@ -572,14 +568,14 @@ int out_sprinkler::Poll(short cause)
       if (wMax)
       {
         state = SP_FULL;
-        setValToJson(gatesObj, "@state", (long)state);
+        ///setValToJson(gatesObj, "@state", (long)state);
         moveToState(SP_FULL);
       }
       else if (item->getCmd() == CMD_ON)
       {
         state = SP_VIN;
         setValToJson(gatesObj, "@timer", (long)now);
-        setValToJson(gatesObj, "@state", (long)state);
+        ///setValToJson(gatesObj, "@state", (long)state);
         moveToState(SP_VIN);
       }
       break;
@@ -589,19 +585,19 @@ int out_sprinkler::Poll(short cause)
       {
         state = SP_DREN_OPERATE;
         setValToJson(gatesObj, "@timer", (long)now);
-        setValToJson(gatesObj, "@state", (long)state);
+        ///setValToJson(gatesObj, "@state", (long)state);
         moveToState(SP_DREN_OPERATE);
       }
       else if (wMax)
       {
         state = SP_FULL;
-        setValToJson(gatesObj, "@state", (long)state);
+        ///setValToJson(gatesObj, "@state", (long)state);
         moveToState(SP_FULL);
       }
       else if (isTimeOver(timer, now, VIN_MAX_TIME))
       {
         state = SP_FAULT_VIN;
-        setValToJson(gatesObj, "@state", (long)state);
+        ///setValToJson(gatesObj, "@state", (long)state);
         moveToState(SP_FAULT_VIN);
       }
       break;
@@ -611,7 +607,7 @@ int out_sprinkler::Poll(short cause)
       {
         state = SP_DREN_ON;
         setValToJson(gatesObj, "@timer", (long)now);
-        setValToJson(gatesObj, "@state", (long)state);
+        ///setValToJson(gatesObj, "@state", (long)state);
         moveToState(SP_DREN_ON);
       }
       break;
@@ -620,7 +616,7 @@ int out_sprinkler::Poll(short cause)
       if (wMax)
       {
         state = SP_FULL;
-        setValToJson(gatesObj, "@state", (long)state);
+        ///setValToJson(gatesObj, "@state", (long)state);
         moveToState(SP_FULL);
       }
       break;
@@ -629,7 +625,7 @@ int out_sprinkler::Poll(short cause)
       if (wMax)
       {
         state = SP_FULL;
-        setValToJson(gatesObj, "@state", (long)state);
+        ///setValToJson(gatesObj, "@state", (long)state);
         moveToState(SP_FULL);
       }
       break;
@@ -732,23 +728,7 @@ int out_sprinkler::Poll(short cause)
 void out_sprinkler::getAndNotifyStatus()
 {
   if (!item || !gatesObj) return;
-/*
-  aJsonObject * zone = gatesObj->child;
-  while (zone)
-  {
-    if (zone->name && *zone->name && zone->type == aJson_Object)
-    {
-      long setVal = getIntFromJson(zone, "set", 0);
-      long valVal = getIntFromJson(zone, "val", 0);
-      item->SendStatusImmediate(itemCmd().Int(setVal).setSuffix(S_SET), FLAG_PARAMETERS, zone->name);
-      item->SendStatusImmediate(itemCmd().Int(valVal).setSuffix(S_VAL), FLAG_PARAMETERS, zone->name);
-    }
-    zone = zone->next;
-  }
 
-  long wCtrVal = getIntFromJson(gatesObj, "@wCtr", 0);
-  item->SendStatusImmediate(itemCmd().Int(wCtrVal).setSuffix(S_SET), FLAG_PARAMETERS);
-*/
   int state = getIntFromJson(gatesObj, "@state", SP_UNKNOWN);
   notifyState((sprinklerState)state);
 }
@@ -849,9 +829,8 @@ int out_sprinkler::Ctrl(itemCmd cmd, char* subItem, bool toExecute, bool authori
           return 1;
 
         case CMD_DRY:
-          setValToJson(gatesObj, "@state", (long)SP_DRYING);
+          ///setValToJson(gatesObj, "@state", (long)SP_DRYING);
           moveToState(SP_DRYING);
-          //notifyState(SP_DRYING);
           return 1;  
 
         case CMD_RESET:

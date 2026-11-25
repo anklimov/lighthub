@@ -8,7 +8,7 @@
 ## Содержание
 
 - [CH\_DIMMER (0)](#ch_dimmer-0---dmx-диммер)
-- [CH\_RGBW (1)](#ch_rgbw-1---dmx-rgbwhite)
+- [CH\_RGBW (1)](#ch_rgbw-1---dmx-rgbw)
 - [CH\_RGB (2)](#ch_rgb-2---dmx-rgb)
 - [CH\_PWM (3)](#ch_pwm-3---gpio-pwm)
 - [CH\_MODBUS (4)](#ch_modbus-4---modbus-ac-dimmer-legacy)
