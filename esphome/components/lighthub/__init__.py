@@ -1,0 +1,304 @@
+"""LightHub protocol 1.1 external component for ESPHome.
+
+Initial scope: CAN-only command/status, explicit item entities and
+capability-gated status queries. Legacy config streaming and radio
+transport are intentionally not implemented in this stage.
+"""
+
+from __future__ import annotations
+
+from esphome import automation
+import esphome.codegen as cg
+from esphome.components.canbus import CanbusComponent
+import esphome.config_validation as cv
+from esphome.const import CONF_ID, CONF_MAX_VALUE, CONF_MIN_VALUE
+from esphome.cpp_generator import MockObj
+from esphome.types import ConfigType
+
+DOMAIN = "lighthub"
+DEPENDENCIES = ["canbus"]
+CODEOWNERS = []
+
+CONF_LIGHTHUB_ID = "lighthub_id"
+CONF_CANBUS_ID = "canbus_id"
+CONF_CONTROLLER_ID = "controller_id"
+CONF_ITEM_ID = "item_id"
+CONF_SUBITEM = "subitem"
+CONF_SUFFIX = "suffix"
+CONF_SEND_SUFFIX = "send_suffix"
+CONF_STATUS_TIMEOUT = "status_timeout"
+CONF_HEARTBEAT_INTERVAL = "heartbeat_interval"
+CONF_VALUE_TYPE = "value_type"
+CONF_COMMAND = "command"
+
+lighthub_ns = cg.esphome_ns.namespace("lighthub")
+LighthubComponent = lighthub_ns.class_("LighthubComponent", cg.Component)
+SendCommandAction = lighthub_ns.class_("SendCommandAction", automation.Action)
+SetValueAction = lighthub_ns.class_("SetValueAction", automation.Action)
+RequestStatusAction = lighthub_ns.class_("RequestStatusAction", automation.Action)
+RequestCapabilitiesAction = lighthub_ns.class_(
+    "RequestCapabilitiesAction", automation.Action
+)
+
+NumericType = lighthub_ns.enum("NumericType")
+VALUE_TYPES = {
+    "auto": NumericType.VALUE_AUTO,
+    "tens": NumericType.VALUE_TENS,
+    "float": NumericType.VALUE_FLOAT,
+    "int32": NumericType.VALUE_INT32,
+    "uint32": NumericType.VALUE_UINT32,
+    "percents255": NumericType.VALUE_PERCENTS255,
+}
+
+# Protocol 1.0 suffix codes (S_*). Higher numeric suffixes are allowed via ints.
+SUFFIXES = {
+    "none": 0,
+    "cmd": 1,
+    "set": 2,
+    "val": 3,
+    "del": 4,
+    "hsv": 5,
+    "rgb": 6,
+    "fan": 7,
+    "mode": 8,
+    "ctrl": 9,
+    "hue": 10,
+    "sat": 11,
+    "temp": 12,
+    "raw": 13,
+}
+
+# Protocol 1.0 command codes (CMD_*).
+COMMANDS = {
+    "void": 0,
+    "on": 1,
+    "off": 2,
+    "rest": 3,
+    "toggle": 4,
+    "halt": 5,
+    "xon": 6,
+    "xoff": 7,
+    "increase": 8,
+    "decrease": 9,
+    "enable": 10,
+    "disable": 11,
+    "unfreeze": 12,
+    "freeze": 13,
+    "auto": 14,
+    "fan_only": 15,
+    "high": 16,
+    "medium": 17,
+    "low": 18,
+    "heat_cool": 19,
+    "heat": 20,
+    "cool": 21,
+    "dry": 22,
+    "rgb": 23,
+    "hsv": 24,
+    "reset": 25,
+}
+
+CONF_SUFFIX_NAMES = "|".join(SUFFIXES)
+CONF_COMMAND_NAMES = "|".join(COMMANDS)
+
+
+def validate_suffix(value: object) -> int:
+    if isinstance(value, bool):
+        raise cv.Invalid("suffix must be a name or integer 0..255")
+    if isinstance(value, int):
+        return cv.int_range(min=0, max=255)(value)
+    if isinstance(value, str):
+        key = value.lower()
+        if key in SUFFIXES:
+            return SUFFIXES[key]
+        try:
+            return cv.int_range(min=0, max=255)(int(value, 0))
+        except ValueError:
+            pass
+    raise cv.Invalid(f"suffix must be one of {CONF_SUFFIX_NAMES} or integer 0..255")
+
+
+def validate_command(value: object) -> int:
+    if isinstance(value, bool):
+        raise cv.Invalid("command must be a name or integer 0..255")
+    if isinstance(value, int):
+        return cv.int_range(min=0, max=255)(value)
+    if isinstance(value, str):
+        key = value.lower()
+        if key in COMMANDS:
+            return COMMANDS[key]
+        try:
+            return cv.int_range(min=0, max=255)(int(value, 0))
+        except ValueError:
+            pass
+    raise cv.Invalid(f"command must be one of {CONF_COMMAND_NAMES} or integer 0..255")
+
+
+def _validate_number_bounds(config: ConfigType) -> ConfigType:
+    if config[CONF_MAX_VALUE] <= config[CONF_MIN_VALUE]:
+        raise cv.Invalid("max_value must be greater than min_value")
+    return config
+
+
+ITEM_COMMON_SCHEMA = cv.Schema(
+    {
+        cv.Required(CONF_LIGHTHUB_ID): cv.use_id(LighthubComponent),
+        cv.Required(CONF_CONTROLLER_ID): cv.int_range(min=1, max=255),
+        cv.Required(CONF_ITEM_ID): cv.int_range(min=1, max=1023),
+        cv.Optional(CONF_SUBITEM, default=63): cv.int_range(min=0, max=63),
+    }
+)
+
+STATUS_FILTER_SCHEMA = cv.Schema(
+    {
+        cv.Optional(CONF_SUFFIX): validate_suffix,
+    }
+)
+
+CONFIG_SCHEMA = cv.Schema(
+    {
+        cv.GenerateID(): cv.declare_id(LighthubComponent),
+        cv.Required(CONF_CANBUS_ID): cv.use_id(CanbusComponent),
+        cv.Optional(CONF_CONTROLLER_ID, default=0): cv.int_range(min=0, max=255),
+        cv.Optional(CONF_STATUS_TIMEOUT, default="120s"): cv.positive_time_period_milliseconds,
+        cv.Optional(CONF_HEARTBEAT_INTERVAL, default="30s"): cv.positive_time_period_milliseconds,
+    }
+).extend(cv.COMPONENT_SCHEMA)
+
+
+async def setup_lighthub_item(var: MockObj, config: ConfigType) -> None:
+    await setup_lighthub_target(var, config)
+    if CONF_SUFFIX in config:
+        cg.add(var.set_suffix_filter(True, config[CONF_SUFFIX]))
+    else:
+        cg.add(var.set_suffix_filter(False, 0))
+    cg.add(var.setup_binding())
+
+
+async def setup_lighthub_target(var: MockObj, config: ConfigType) -> None:
+    parent = await cg.get_variable(config[CONF_LIGHTHUB_ID])
+    cg.add(var.set_parent(parent))
+    cg.add(var.set_controller_id(config[CONF_CONTROLLER_ID]))
+    cg.add(var.set_item_id(config[CONF_ITEM_ID]))
+    cg.add(var.set_subitem(config[CONF_SUBITEM]))
+
+
+REQUEST_CAPABILITIES_ACTION_SCHEMA = cv.Schema(
+    {
+        cv.GenerateID(CONF_LIGHTHUB_ID): cv.use_id(LighthubComponent),
+        cv.Required(CONF_CONTROLLER_ID): cv.templatable(cv.int_range(min=1, max=255)),
+    }
+)
+
+ITEM_ACTION_SCHEMA = REQUEST_CAPABILITIES_ACTION_SCHEMA.extend(
+    {
+        cv.Required(CONF_ITEM_ID): cv.templatable(cv.int_range(min=1, max=1023)),
+        cv.Optional(CONF_SUBITEM, default=63): cv.templatable(
+            cv.int_range(min=0, max=63)
+        ),
+    }
+)
+
+
+async def setup_action(var, config, args):
+    cg.add(var.set_parent(await cg.get_variable(config[CONF_LIGHTHUB_ID])))
+    cg.add(var.set_controller_id(await cg.templatable(config[CONF_CONTROLLER_ID], args, cg.uint32)))
+    if CONF_ITEM_ID in config:
+        cg.add(var.set_item_id(await cg.templatable(config[CONF_ITEM_ID], args, cg.uint32)))
+        cg.add(var.set_subitem(await cg.templatable(config[CONF_SUBITEM], args, cg.uint32)))
+        cg.add(var.set_suffix(await cg.templatable(config[CONF_SUFFIX], args, cg.uint32)))
+
+
+SEND_COMMAND_ACTION_SCHEMA = ITEM_ACTION_SCHEMA.extend(
+    {
+        cv.Required(CONF_COMMAND): cv.templatable(validate_command),
+        cv.Optional(CONF_SUFFIX, default="cmd"): cv.templatable(validate_suffix),
+        cv.Optional("arg_type", default=0): cv.templatable(cv.int_range(min=0, max=11)),
+        cv.Optional("parameter", default=0): cv.templatable(cv.uint32_t),
+    }
+)
+
+
+@automation.register_action(
+    "lighthub.send_command",
+    SendCommandAction,
+    SEND_COMMAND_ACTION_SCHEMA,
+    synchronous=True,
+)
+async def lighthub_send_command_to_code(config, action_id, template_arg, args):
+    var = cg.new_Pvariable(action_id, template_arg)
+    await setup_action(var, config, args)
+    cg.add(var.set_command(await cg.templatable(config[CONF_COMMAND], args, cg.uint32)))
+    cg.add(var.set_arg_type(await cg.templatable(config["arg_type"], args, cg.uint32)))
+    cg.add(var.set_parameter(await cg.templatable(config["parameter"], args, cg.uint32)))
+    return var
+
+
+SET_VALUE_ACTION_SCHEMA = ITEM_ACTION_SCHEMA.extend(
+    {
+        cv.Optional(CONF_SUFFIX, default="set"): cv.templatable(validate_suffix),
+        cv.Required(CONF_VALUE_TYPE): cv.one_of(
+            *(key for key in VALUE_TYPES if key != "auto"), lower=True
+        ),
+        cv.Required("value"): cv.templatable(cv.float_),
+    }
+)
+
+
+@automation.register_action(
+    "lighthub.set_value",
+    SetValueAction,
+    SET_VALUE_ACTION_SCHEMA,
+    synchronous=True,
+)
+async def lighthub_set_value_to_code(config, action_id, template_arg, args):
+    var = cg.new_Pvariable(action_id, template_arg)
+    await setup_action(var, config, args)
+    cg.add(var.set_value_type(VALUE_TYPES[config[CONF_VALUE_TYPE]]))
+    cg.add(
+        var.set_value(await cg.templatable(config["value"], args, cg.float_))
+    )
+    return var
+
+
+REQUEST_STATUS_ACTION_SCHEMA = ITEM_ACTION_SCHEMA.extend(
+    {
+        cv.Optional(CONF_SUFFIX, default=0): cv.templatable(validate_suffix),
+    }
+)
+
+
+@automation.register_action(
+    "lighthub.request_status",
+    RequestStatusAction,
+    REQUEST_STATUS_ACTION_SCHEMA,
+    synchronous=True,
+)
+async def lighthub_request_status_to_code(config, action_id, template_arg, args):
+    var = cg.new_Pvariable(action_id, template_arg)
+    await setup_action(var, config, args)
+    return var
+
+
+@automation.register_action(
+    "lighthub.request_capabilities",
+    RequestCapabilitiesAction,
+    REQUEST_CAPABILITIES_ACTION_SCHEMA,
+    synchronous=True,
+)
+async def lighthub_request_capabilities_to_code(
+    config, action_id, template_arg, args
+):
+    var = cg.new_Pvariable(action_id, template_arg)
+    await setup_action(var, config, args)
+    return var
+
+
+async def to_code(config: ConfigType) -> None:
+    var = cg.new_Pvariable(config[CONF_ID])
+    await cg.register_component(var, config)
+    bus = await cg.get_variable(config[CONF_CANBUS_ID])
+    cg.add(var.set_canbus(bus))
+    cg.add(var.set_controller_id(config[CONF_CONTROLLER_ID]))
+    cg.add(var.set_status_timeout_ms(config[CONF_STATUS_TIMEOUT].total_milliseconds))
+    cg.add(var.set_heartbeat_interval_ms(config[CONF_HEARTBEAT_INTERVAL].total_milliseconds))

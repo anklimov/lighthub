@@ -1,0 +1,4 @@
+.esphome/
+__pycache__/
+secrets.yaml
+/lighthub-ha.zip

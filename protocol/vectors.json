@@ -1,0 +1,23 @@
+{
+  "protocol": {"major": 1, "minor": 1},
+  "evidence": "synthetic host vectors, not CAN bus captures",
+  "can_identifiers": [
+    {"name": "legacy-status", "subj": 255, "device": 12, "type": 1, "status": 1, "id": "0x110c00ff"},
+    {"name": "item-query-default", "subj": 255, "device": 12, "type": 9, "status": 0, "id": "0x090c00ff"},
+    {"name": "capabilities-request", "subj": 0, "device": 12, "type": 10, "status": 0, "id": "0x0a0c0000"},
+    {"name": "capabilities-response", "subj": 0, "device": 12, "type": 10, "status": 1, "id": "0x1a0c0000"},
+    {"name": "max-id", "subj": 65535, "device": 255, "type": 15, "status": 1, "id": "0x1fffffff"}
+  ],
+  "item_command": [
+    {"name": "toggle", "cmd_code": 4, "arg_type": 0, "cmd_effect": 0, "suffix": 1, "cmd_param": 0, "parameter": "0x00000000", "payload": "0400010000000000"},
+    {"name": "float-minus-12.5", "cmd_code": 0, "arg_type": 7, "cmd_effect": 2, "suffix": 3, "cmd_param": 1, "parameter": "0xc1480000", "payload": "00270301000048c1"}
+  ],
+  "item_query": [
+    {"name": "default-status", "suffix": 0, "payload": "00"},
+    {"name": "value-status", "suffix": 3, "payload": "03"}
+  ],
+  "capabilities": [
+    {"name": "request", "payload": "00"},
+    {"name": "response-v1.1-all-legacy-features", "major": 1, "minor": 1, "flags": "0x0000003f", "payload": "01013f0000000000"}
+  ]
+}

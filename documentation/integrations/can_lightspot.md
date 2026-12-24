@@ -78,6 +78,10 @@ CAN-шины очень широко используются в промышл�
 | 6 | `metric` | Метрики (см. metricType) |
 | 7 | `sysCmd` | Системные команды (см. commandType) |
 | 8 | `rawPinCtrl` | Прямое управление пинами |
+| 9 | `itemQuery` | Протокол 1.1: адресный запрос статуса обычным кадром данных, без RTR |
+| 10 | `capabilities` | Протокол 1.1: запрос и ответ с версией и флагами возможностей |
+
+См. [формат кадров 1.1](../../protocol/README.md) и [проверку через ESPHome Device Builder в Home Assistant](../../esphome/README.md).
 
 ### Формат данных (datagram\_t)
 

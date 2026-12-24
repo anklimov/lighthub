@@ -96,6 +96,47 @@ bool canDriver::salt(uint32_t salt)
 }
 
 /**
+ * @brief Sends a protocol 1.1 capabilities request to a remote controller.
+ * @param devId Destination device ID (must not be zero).
+ * @return true if the request frame was queued for transmission.
+ */
+bool canDriver::requestCapabilities(uint8_t devId)
+{
+  if (!devId) return false;
+  uint32_t id;
+  datagram_t packet = {};
+  if (!lighthub_protocol::encodeCanIdentifier(0, devId, payloadType::capabilities, false, id))
+      return false;
+
+  debugSerial << F("CAN: Request capabilities from ") << devId << endl;
+  return write(id, &packet, lighthub_protocol::CAPABILITIES_REQUEST_DLC);
+}
+
+/**
+ * @brief Sends this controller's protocol version and implemented capabilities.
+ * @return true if the response frame was queued for transmission.
+ */
+bool canDriver::sendCapabilities()
+{
+  if (!controllerId) return false;
+
+  const lighthub_protocol::Capabilities caps = {
+      lighthub_protocol::VERSION_MAJOR,
+      lighthub_protocol::VERSION_MINOR,
+      lighthub_protocol::CAP_ITEM_QUERY | lighthub_protocol::CAP_UPTIME |
+          lighthub_protocol::CAP_LOOKUP_CLIENT | lighthub_protocol::CAP_LOOKUP_SERVER |
+          lighthub_protocol::CAP_CONFIG_CLIENT | lighthub_protocol::CAP_CONFIG_SERVER};
+  uint32_t id;
+  datagram_t packet;
+  if (!lighthub_protocol::encodeCanIdentifier(0, controllerId, payloadType::capabilities, true, id))
+      return false;
+  lighthub_protocol::encodeCapabilities(caps, packet.data);
+
+  debugSerial << F("CAN: Send capabilities ") << caps.major << F(".") << caps.minor << endl;
+  return write(id, &packet, lighthub_protocol::CAPABILITIES_RESPONSE_DLC);
+}
+
+/**
  * @brief Looks up the MAC address and sends it over the CAN bus.
  * 
  * @return true if the MAC address was sent successfully, false otherwise.
@@ -229,7 +270,7 @@ bool canDriver::begin()
                             //ESP
                             #if defined(ARDUINO_ARCH_ESP32)
                             CAN.setPins(GPIO_NUM_35,GPIO_NUM_5);//(rx, tx); 
-                            // start the CAN bus at 500 kbps
+                            // start the CAN bus at 50 kbps
                             if (!CAN.begin(50000)) {return false;  }
                             #endif    
 
@@ -261,7 +302,7 @@ int canDriver::readFrame()
                #if defined(ARDUINO_ARCH_STM32)
                if (STMCan.read(CAN_RX_msg)) 
                {
-                if (CAN_RX_msg.len>8) CAN_RX_msg.len=8;
+                if (!CAN_RX_msg.flags.extended || CAN_RX_msg.flags.remote || CAN_RX_msg.len > 8) return -1;
                 memcpy(RXpacket.data, CAN_RX_msg.buf,CAN_RX_msg.len);
                 RXlen = CAN_RX_msg.len;
                 RXid.id  = CAN_RX_msg.id;
@@ -273,7 +314,7 @@ int canDriver::readFrame()
             // try to parse packet
             int packetSize = CAN.parsePacket();
 
-            if (packetSize ){//|| CAN.packetId() != -1) {
+            if (packetSize && CAN.packetExtended() && CAN.packetDlc() <= 8) {
                 // received a packet
                 debugSerialPort.print("CAN: Received ");
 
@@ -319,7 +360,7 @@ int canDriver::readFrame()
                 if (Can0.available() > 0) {
                                             
                                                 Can0.read(CAN_RX_msg); 
-                                                if (CAN_RX_msg.length>8) CAN_RX_msg.length=8;
+                                                if (!CAN_RX_msg.extended || CAN_RX_msg.rtr || CAN_RX_msg.length > 8) return -1;
                                                 memcpy(RXpacket.data, CAN_RX_msg.data.bytes,CAN_RX_msg.length);
                                                 RXlen = CAN_RX_msg.length;
                                                 RXid.id  = CAN_RX_msg.id;
@@ -416,6 +457,10 @@ switch (state)
  */
 bool canDriver::processPacket(canid_t id, datagram_t *packet, uint8_t len, bool rtr)
 {
+if (rtr) // Protocol 1.1 uses itemQuery data frames; never interpret RTR payloads.
+    return false;
+if (id.reserve || len > sizeof(packet->data))
+    return false;
 
 traceSerial.print("CAN: Rcvd ");
 traceSerial.print(len);
@@ -486,6 +531,25 @@ switch ((id.payloadType)){
                            debugSerial.println(")");
                            return false; 
                         }    
+    break;
+    case payloadType::itemQuery:
+    debugSerial.print("itemQuery");
+    debugSerial<<" itemId:"<<id.itemId;
+    if (id.subItemId!=NO_SUBITEM) debugSerial << " subItem:"<<id.subItemId;
+    if (id.status || !controllerId || id.deviceId != controllerId)
+                        {
+                           debugSerial.println(")");
+                           return false;
+                        }
+    break;
+    case payloadType::capabilities:
+    debugSerial.print("capabilities");
+    if (id.subjId || !id.deviceId || (!id.status && id.deviceId != controllerId))
+                        {
+                           debugSerial.println(")");
+                           return false;
+                        }
+    break;
 }
 debugSerial<< ") ";
 
@@ -495,6 +559,14 @@ if (id.status){
     //@ any state
     switch (id.payloadType)
     {
+        case payloadType::capabilities:
+        {
+            lighthub_protocol::Capabilities caps;
+            if (!lighthub_protocol::decodeCapabilities(packet->data, len, caps)) return false;
+            debugSerial << F("CAN: protocol ") << caps.major << "." << caps.minor
+                        << F(" flags=") << _HEX(caps.flags) << endl;
+            return true;
+        }
         case payloadType::itemCommand:
         {
         if (len!=8) return false;    
@@ -589,6 +661,38 @@ else //Requests
                          //debugSerial<<F("CAN: itemCmd: ");
                         //ic.debugOut();
                 return it.Ctrl(ic,it.getSubItemStrById(id.subItemId));
+            }
+        else if (id.payloadType == payloadType::itemQuery)
+            {
+                uint8_t suffix;
+                // loadItem reads only the root command and stored setpoint. Never
+                // label these as a zone, live measurement, fan speed or timer.
+                if (!id.itemId || id.subItemId != NO_SUBITEM ||
+                    !lighthub_protocol::decodeItemQuery(packet->data, len, suffix) ||
+                    (suffix != S_NOTFOUND && suffix != S_CMD && suffix != S_SET))
+                    return false;
+                Item it(id.itemId, id.subItemId);
+                if (!it.isValid() || !it.itemVal) return false;
+
+                itemCmd st(ST_VOID, CMD_VOID);
+                // A relay can have a command but no numeric value. loadItem's
+                // return value alone cannot distinguish that from an empty item.
+                if (it.itemVal->type == aJson_Int || it.itemVal->type == aJson_Float)
+                    st.loadItem(&it, FLAG_COMMAND | FLAG_PARAMETERS);
+                else
+                    st.cmd.cmdCode = it.getCmd();
+                if (st.getArgType() >= ST_STRING || st.getCmd() >= commandsNum ||
+                    (!st.isCommand() && !st.isValue()) ||
+                    (suffix == S_CMD && !st.isCommand()) || (suffix == S_SET && !st.isValue()))
+                    return false;
+                if (suffix) st.setSuffix(suffix);
+                return sendStatus(id.itemId, st, id.subItemId);
+            }
+        else if (id.payloadType == payloadType::capabilities)
+            {
+                if (!lighthub_protocol::isValidCapabilitiesRequest(packet->data, len))
+                    return false;
+                return sendCapabilities();
             }
         else if ((id.payloadType == payloadType::lookupMAC) && (len>=6))
             {             
@@ -805,7 +909,8 @@ bool canDriver::write(uint32_t msg_id, datagram_t * buf, uint8_t size)
                 #endif
 
                 #if defined(__SAM3X8E__)
-                CAN_FRAME CAN_TX_msg;
+                CAN_FRAME CAN_TX_msg = {};
+                CAN_TX_msg.rtr = false;
 	            CAN_TX_msg.id = msg_id;
                 CAN_TX_msg.extended = true;
                 CAN_TX_msg.length=size;

@@ -1,0 +1,118 @@
+# Compile fixture exercising all platforms and actions. Use ../lighthub-can.yaml for HA.
+# Uses ESPHome 2026.12.2 and the external component from ../components.
+esphome:
+  name: lighthub-can-gateway
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+external_components:
+  - source:
+      type: local
+      path: ../components
+    components: [lighthub]
+
+logger:
+
+canbus:
+  - platform: esp32_can
+    id: can_bus
+    can_id: 0x000
+    use_extended_id: true
+    bit_rate: 50KBPS
+    tx_enqueue_timeout: 0ms
+    rx_pin: GPIO35
+    tx_pin: GPIO5
+
+lighthub:
+  id: lh_bus
+  canbus_id: can_bus
+  controller_id: 12
+  status_timeout: 120s
+  heartbeat_interval: 30s
+
+switch:
+  - platform: lighthub
+    id: hall_light
+    name: Hall light
+    lighthub_id: lh_bus
+    controller_id: 21
+    item_id: 1
+    send_suffix: cmd
+
+sensor:
+  - platform: lighthub
+    name: Hall temperature
+    lighthub_id: lh_bus
+    controller_id: 21
+    item_id: 8
+    suffix: val
+    value_type: tens
+
+binary_sensor:
+  - platform: lighthub
+    name: Hall motion
+    lighthub_id: lh_bus
+    controller_id: 21
+    item_id: 41
+    value_type: percents255
+
+button:
+  - platform: lighthub
+    name: Hall toggle
+    lighthub_id: lh_bus
+    controller_id: 21
+    item_id: 1
+    command: toggle
+
+number:
+  - platform: lighthub
+    name: Hall thermostat setpoint
+    lighthub_id: lh_bus
+    controller_id: 21
+    item_id: 5
+    value_type: tens
+    suffix: set
+    min_value: 5
+    max_value: 35
+    step: 0.5
+
+network:
+
+api:
+  actions:
+    - action: read_relay
+      variables:
+        target: int
+      then:
+        - lighthub.request_capabilities:
+            lighthub_id: lh_bus
+            controller_id: !lambda "return target;"
+        - delay: 1s
+        - lighthub.request_status:
+            lighthub_id: lh_bus
+            controller_id: !lambda "return target;"
+            item_id: 1
+            suffix: cmd
+    - action: toggle_relay
+      variables:
+        target: int
+      then:
+        - lighthub.send_command:
+            lighthub_id: lh_bus
+            controller_id: !lambda "return target;"
+            item_id: 1
+            command: toggle
+    - action: write_setpoint
+      variables:
+        target: int
+      then:
+        - lighthub.set_value:
+            lighthub_id: lh_bus
+            controller_id: !lambda "return target;"
+            item_id: 5
+            value_type: tens
+            suffix: set
+            value: 21.5

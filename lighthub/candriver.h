@@ -13,6 +13,7 @@
 #endif
 
 #include <itemCmd.h>
+#include "../protocol/lighthub_protocol.h"
 
 #include <Stream.h>
 #include <aJSON.h>
@@ -55,43 +56,12 @@ typedef union
   };
 } canid_t;
 
-/** @brief Payload (protocol) types carried in the CAN ID payloadType field. */
-enum payloadType
-{   unknown=0,
-    itemCommand=1,   /**< Item command or status (itemCmd payload). */
-    lookupMAC=2,     /**< MAC address lookup / device ID exchange. */
-    configFrame=3,   /**< Fragment of the JSON config transfer. */
-    OTAFrame=4,      /**< Fragment of an OTA firmware transfer. */
-    auth=5,          /**< Authentication frame. */
-    metric=6,        /**< Metric value (see metricType). */
-    sysCmd=7,        /**< System command (see commandType). */
-    rawPinCtrl=8     /**< Raw GPIO control of the remote controller. */
-};
-
-/** @brief Metric identifiers used in the metric payloadType frames. */
-enum metricType
-{
-    MAC=1,     /**< MAC address. */
-    IP=2,      /**< IP address. */
-    NetMask=3, /**< Network mask. */
-    GW=4,      /**< Default gateway. */
-    DNS=5,     /**< DNS server. */
-    UpTime=6,  /**< Uptime in seconds. */
-    Salt=7     /**< Random salt for authentication. */
-};
-
-/** @brief System commands accepted in the sysCmd payloadType frames. */
-enum commandType
-{
-    reboot=1,  /**< Reboot the remote controller. */
-    get=2,     /**< Fetch the remote config/state. */
-    save=3,    /**< Persist the current config on the remote. */
-    load=4     /**< Reload the config on the remote. */
-};
+/* payloadType, metricType and commandType are defined in protocol/lighthub_protocol.h. */
 
 
 #define MAXCANID 0x1FFFFFFF
-// Request item status: id.status=1;deviceId=[0xFF | deviceId];itemId=x; RTR bit=true 
+// Protocol 1.1: itemQuery (status=0, payloadType=9, DLC=1) requests a status
+// addressed to a specific deviceId. RTR is not part of the application protocol.
 // Request on config: id.status=0;deviceId=0;itemId=x payload.mac=mac;crc16=crc_current_config 
 
 
@@ -169,6 +139,17 @@ uint8_t getMyId();
  * @return true if the frame was sent.
  */
 bool sendStatus(uint16_t itemNum, itemCmd cmd, int subItem = NO_SUBITEM);
+/**
+ * @brief Ask a remote controller for its protocol version and capabilities.
+ * @param devId Destination device ID. Must not be zero.
+ * @return true if the request frame was queued for transmission.
+ */
+bool requestCapabilities(uint8_t devId);
+/**
+ * @brief Send this controller's capabilities response to the bus owner.
+ * @return true if the response frame was queued for transmission.
+ */
+bool sendCapabilities();
 /**
  * @brief Sends an item command (or status) to a remote CAN device.
  * @param devID Target device ID.

@@ -1,0 +1,86 @@
+# Copy this file and components/lighthub/ into /config/esphome/ on Home Assistant.
+substitutions:
+  remote_id: "21"  # LightHub can.addr
+  relay_id: "1"    # CAN number of a simple relay, not its GPIO or array position
+  can_rx: GPIO35
+  can_tx: GPIO5
+
+esphome:
+  name: lighthub-can
+  friendly_name: LightHub CAN
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [lighthub]
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+api:
+  encryption:
+    key: !secret lighthub_api_key
+
+ota:
+  - platform: esphome
+    encryption: {}  # ESPHome 2026.12.2 inherits the native API key.
+
+logger:
+  level: DEBUG
+
+canbus:
+  - platform: esp32_can
+    id: can_bus
+    can_id: 0
+    use_extended_id: true
+    bit_rate: 50KBPS
+    rx_pin: ${can_rx}
+    tx_pin: ${can_tx}
+    mode: NORMAL
+    rx_queue_len: 32
+    tx_enqueue_timeout: 0ms
+
+lighthub:
+  id: lh_bus
+  canbus_id: can_bus
+  controller_id: 0  # No automatic heartbeat or replies; manual reads still work.
+  status_timeout: 120s
+
+binary_sensor:
+  - platform: lighthub
+    name: Relay observed
+    lighthub_id: lh_bus
+    controller_id: ${remote_id}
+    item_id: ${relay_id}
+    # Legacy reports often have suffix 0, even when the command used "cmd".
+
+button:
+  - platform: template
+    name: Read capabilities
+    on_press:
+      - lighthub.request_capabilities:
+          lighthub_id: lh_bus
+          controller_id: ${remote_id}
+  - platform: template
+    name: Read relay status
+    on_press:
+      - lighthub.request_status:
+          lighthub_id: lh_bus
+          controller_id: ${remote_id}
+          item_id: ${relay_id}
+
+# Enable only after verifying the observed relay and its address.
+# switch:
+#   - platform: lighthub
+#     name: Test relay
+#     lighthub_id: lh_bus
+#     controller_id: ${remote_id}
+#     item_id: ${relay_id}
+#     send_suffix: cmd

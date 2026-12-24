@@ -1,0 +1,183 @@
+#pragma once
+
+#include <cmath>
+#include <cstdint>
+#include <limits>
+
+#include "esphome/core/hal.h"
+#include "lighthub.h"
+
+namespace esphome::lighthub {
+
+/** Interpretation requested by an entity for scalar itemCmd values. */
+enum NumericType : uint8_t {
+  VALUE_AUTO = 0,
+  VALUE_TENS = 1,
+  VALUE_FLOAT = 2,
+  VALUE_INT32 = 3,
+  VALUE_UINT32 = 4,
+  VALUE_PERCENTS255 = 5,
+};
+
+inline bool decode_numeric_value(uint8_t arg_type, uint32_t parameter, NumericType type, float &out) {
+  bool type_matches = false;
+  switch (type) {
+    case VALUE_AUTO:
+      type_matches = true;
+      break;
+    case VALUE_TENS:
+      type_matches = arg_type == STORAGE_TENS;
+      break;
+    case VALUE_FLOAT:
+      type_matches =
+          arg_type == STORAGE_FLOAT || arg_type == STORAGE_FLOAT_CELSIUS || arg_type == STORAGE_FLOAT_FARENHEIT;
+      break;
+    case VALUE_INT32:
+      type_matches = arg_type == STORAGE_INT32;
+      break;
+    case VALUE_UINT32:
+      type_matches = arg_type == STORAGE_UINT32;
+      break;
+    case VALUE_PERCENTS255:
+      type_matches = arg_type == STORAGE_PERCENTS255;
+      break;
+  }
+  if (!type_matches || !decodeScalarParameter(arg_type, parameter, out)) {
+    return false;
+  }
+  return std::isfinite(out);
+}
+
+inline bool encode_numeric_value(NumericType type, float value, uint8_t &arg_type, uint32_t &parameter) {
+  if (!std::isfinite(value)) {
+    return false;
+  }
+  switch (type) {
+    case VALUE_TENS: {
+      const double scaled = static_cast<double>(value) * static_cast<double>(TENS_SCALE);
+      if (scaled < static_cast<double>(std::numeric_limits<int32_t>::min()) ||
+          scaled > static_cast<double>(std::numeric_limits<int32_t>::max())) {
+        return false;
+      }
+      arg_type = STORAGE_TENS;
+      parameter = int32ToBits(static_cast<int32_t>(std::llround(scaled)));
+      return true;
+    }
+    case VALUE_FLOAT:
+      arg_type = STORAGE_FLOAT;
+      parameter = floatToBits(value);
+      return true;
+    case VALUE_INT32: {
+      if (value < -2147483648.0f || value >= 2147483648.0f) {
+        return false;
+      }
+      arg_type = STORAGE_INT32;
+      parameter = int32ToBits(static_cast<int32_t>(std::llround(static_cast<double>(value))));
+      return true;
+    }
+    case VALUE_UINT32: {
+      if (value < 0.0f || static_cast<double>(value) > 4294967295.0) {
+        return false;
+      }
+      arg_type = STORAGE_UINT32;
+      parameter = static_cast<uint32_t>(std::llround(static_cast<double>(value)));
+      return true;
+    }
+    case VALUE_PERCENTS255: {
+      if (value < 0.0f || value > 255.0f) {
+        return false;
+      }
+      arg_type = STORAGE_PERCENTS255;
+      parameter = static_cast<uint8_t>(std::llround(static_cast<double>(value)));
+      return true;
+    }
+    case VALUE_AUTO:
+    default:
+      return false;
+  }
+}
+
+inline bool command_to_bool(uint8_t command, bool &state) {
+  switch (command) {
+    case COMMAND_ON:
+    case COMMAND_XON:
+    case COMMAND_AUTO:
+    case COMMAND_FAN_ONLY:
+    case COMMAND_HEAT_COOL:
+    case COMMAND_HEAT:
+    case COMMAND_COOL:
+    case COMMAND_DRY:
+      state = true;
+      return true;
+    case COMMAND_OFF:
+    case COMMAND_HALT:
+      state = false;
+      return true;
+    default:
+      return false;
+  }
+}
+
+/** Common explicit item mapping and freshness boundary for ESPHome entities. */
+class LighthubItemListener : public LighthubListener {
+ public:
+  void set_parent(LighthubComponent *parent) { this->parent_ = parent; }
+  void set_controller_id(uint8_t controller_id) { this->controller_id_ = controller_id; }
+  void set_item_id(uint16_t item_id) { this->item_id_ = item_id; }
+  void set_subitem(uint8_t subitem) { this->subitem_ = subitem; }
+  void set_suffix_filter(bool enabled, uint8_t suffix) {
+    this->suffix_filter_enabled_ = enabled;
+    this->suffix_filter_ = suffix;
+  }
+
+  void setup_binding() {
+    if (this->parent_ != nullptr) {
+      this->parent_->add_listener(this);
+    }
+  }
+
+  void on_lighthub_status(const StatusEvent &event) override {
+    if (this->parent_ == nullptr || event.source_device != this->controller_id_ || event.item != this->item_id_ ||
+        event.subitem != this->subitem_) {
+      return;
+    }
+    if (this->suffix_filter_enabled_ && event.suffix != this->suffix_filter_) {
+      return;
+    }
+    if (!this->handle_status(event)) {
+      return;
+    }
+    this->last_status_ms_ = millis();
+    this->has_seen_status_ = true;
+    this->stale_ = false;
+  }
+
+  void on_lighthub_poll(uint32_t now) override {
+    if (this->parent_ == nullptr || !this->has_seen_status_ || this->stale_) {
+      return;
+    }
+    const uint32_t timeout = this->parent_->get_status_timeout_ms();
+    if (timeout != 0 && now - this->last_status_ms_ > timeout) {
+      this->stale_ = true;
+      this->handle_stale();
+    }
+  }
+
+  bool has_fresh_status() const { return this->has_seen_status_ && !this->stale_; }
+
+ protected:
+  virtual bool handle_status(const StatusEvent &event) = 0;
+  virtual void handle_stale() {}
+
+  LighthubComponent *parent_{nullptr};
+  uint8_t controller_id_{0};
+  uint16_t item_id_{0};
+  uint8_t subitem_{63};
+  uint8_t suffix_filter_{0};
+  bool suffix_filter_enabled_{false};
+  bool has_seen_status_{false};
+  bool stale_{true};
+  uint32_t last_status_ms_{0};
+};
+
+}  // namespace esphome::lighthub
