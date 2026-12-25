@@ -1,0 +1,22 @@
+# Illustrative only; explicit routes.
+lighthub:
+  id: lh_gateway
+  mode: dual
+  can:
+    bitrate: 50000
+  espnow:
+    peer_allowlist:
+      - mac: "AA:BB:CC:DD:EE:FF"
+        device_id: 12
+        key: !secret lighthub_peer_12_key
+  routes:
+    - device_id: 12
+      via: espnow
+    - device_id: 3
+      via: can
+
+
+# v1.1: above schema is a sketch, not compilable; actual adapter uses named
+# Packet Interface instances. Typed routes include status subscriptions,
+# config owner and peer ACL; see ROUTING.md and PACKET_INTERFACE_PROFILE.md.
+# No RF-to-RF relay; default deny broadcast/admin cross-transport.

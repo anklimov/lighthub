@@ -74,6 +74,15 @@ if (gatesObj)
               //((PID*) pidObj->valueint)->SetMode (AUTOMATIC);
               ((PID*) pidObj->valueint)->SetSampleTime(dT*1000.0); 
               debugSerial << F ("VENT: PID P=")<<kP<<" I="<<kI<<" D="<<kD<< endl;
+
+              aJsonObject * passObj = aJson.getObjectItem(i, "@pasv");
+              if (passObj && passObj->type == aJson_Int && passObj->valueint) 
+                {
+                  //setPassiveMode(i,true,true);
+                  debugSerial << F ("VENT: Passive mode ON cleared for zone ")<<i->name<<endl;
+                  passObj->valueint = 0;
+                }
+
              } 
              } 
              i=i->next; 
@@ -208,7 +217,7 @@ int out_Multivent::Poll(short cause)
 {
   if (!acObj || !gatesObj) return 0;
 
-  if (cause == POLLING_SLOW && item->getExt() && isTimeOver(item->getExt(),millisNZ(),60000L))
+  if (cause == POLLING_SLOW && item->getExt() && isTimeOver(item->getExt(),millisNZ(),120000L))
   {
    item->setExt(0);
    aJsonObject * a = aJson.getObjectItem(acObj,"val");
@@ -432,11 +441,11 @@ void SubmitParameters(aJsonObject * callbackObj, const char * name, itemCmd valu
     }
 
     
-void out_Multivent::setPassiveMode(aJsonObject* zone, bool mode)
+void out_Multivent::setPassiveMode(aJsonObject* zone, bool mode, bool force)
 {
   bool passiveMode = getIntFromJson(zone,"@pasv",0);   
 
-  if (passiveMode != mode)
+  if ((passiveMode != mode) || force)
   {
                   aJsonObject * cascadeObj=aJson.getObjectItem(zone, "cas");
                   
@@ -695,14 +704,14 @@ while (i)
                                           }
                 else if (cmd.getCmd() == CMD_AUTO) 
                  {
-                  setPassiveMode(i,true); //Setup flag
+                  setPassiveMode(i,true, !force); //Setup flag
                   passiveMode = true;
                   cmd.Cmd(CMD_OFF);
                   cmd.setSuffix(S_CMD);
                  }
                  else if (cmd.getCmd() == CMD_OFF) 
                  {
-                  setPassiveMode(i,false);
+                  setPassiveMode(i,false, !force);
                   passiveMode = false;
                  }    
                    
@@ -723,7 +732,7 @@ while (i)
                                             cmdObj->valueint = getIntFromJson(i,"@precmd",CMD_FAN); 
                                             debugSerial<<"VENT: Turning ON. cmd:"<<cmdObj->valueint<<endl;
                                             cmd.Cmd(cmdObj->valueint);
-                                            setPassiveMode(i,false);
+                                            setPassiveMode(i,false, !force);
                                           }
                                           
                                           switch (cmd.getCmd())
@@ -773,7 +782,7 @@ while (i)
                                             enablePid(pidObj,true,REVERSE);
                                             sendFlags |= FLAG_COMMAND;
                                             cmdObj->valueint = cmd.getCmd();
-                                            setPassiveMode(i,false);
+                                            setPassiveMode(i,false, !force);
                                             checkMinFanLevel = true;
                                             break;
 
@@ -784,7 +793,7 @@ while (i)
 
                                             sendFlags |= FLAG_COMMAND;
                                             cmdObj->valueint = cmd.getCmd();
-                                            setPassiveMode(i,false);
+                                            setPassiveMode(i,false, !force);
                                             checkMinFanLevel = true;
                                             break;
 
@@ -797,7 +806,7 @@ while (i)
                                             enablePid(pidObj,false);
                                             sendFlags |= FLAG_COMMAND;
                                             cmdObj->valueint = cmd.getCmd();
-                                            setPassiveMode(i,false);
+                                            setPassiveMode(i,false, !force);
                                             checkMinFanLevel = true;
                                             break; 
                                             //todo - halt-rest-xon-xoff                                       

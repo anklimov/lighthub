@@ -1,0 +1,12 @@
+{
+  "project": "LightHub ESPHome",
+  "artifact_version": "1.1-review",
+  "date": "2026-12-24",
+  "status": "reviewed draft; not frozen",
+  "target_esphome": "2026.12.2 (proposed; SHA pending)",
+  "hardware_tests": "not run",
+  "source_sha": "pending",
+  "candidate_codec": "synthetic reference only",
+  "owner_approval": "pending",
+  "previous_archive_sha256": "d65920987c3690e6703bfdf3dcab62e12f3f1f86879ff547d7df02ad9874df91"
+}

@@ -1,0 +1,13 @@
+# Illustrative only; Packet Interface schema to be verified.
+lighthub:
+  id: lh_radio
+  mode: espnow
+  espnow:
+    peer_allowlist:
+      - mac: "AA:BB:CC:DD:EE:FF"
+        device_id: 12
+        key: !secret lighthub_peer_12_key
+
+
+# v1.1: use upstream per-peer packet_interface with named id, see
+# PACKET_INTERFACE_PROFILE.md; do not instantiate a raw radio path.

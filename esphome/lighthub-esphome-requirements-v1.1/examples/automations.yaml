@@ -1,0 +1,14 @@
+# Illustrative only; schema finalized by Agent A.
+switch:
+  - platform: lighthub
+    name: Hall light
+    device_id: 12
+    item_id: 3
+sensor:
+  - platform: lighthub
+    name: Room temperature
+    device_id: 12
+    item_id: 8
+# then:
+#   - lighthub.request_status:
+#       device_id: 12

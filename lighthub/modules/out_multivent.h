@@ -84,7 +84,7 @@ protected:
     void checkACcmd (int acCmd);
     void checkACfan (int acFan);
     void checkACset (int acSet);
-    void setPassiveMode(aJsonObject* zone, bool mode);
+    void setPassiveMode(aJsonObject* zone, bool mode, bool force = false);
     uint32_t getFlag   (aJsonObject* zone, uint32_t flag);
     void setFlag   (aJsonObject* zone, uint32_t flag);
     void clearFlag (aJsonObject* zone, uint32_t flag);

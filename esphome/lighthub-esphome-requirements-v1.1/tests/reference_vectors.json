@@ -1,0 +1,95 @@
+{
+  "status": "synthetic candidate; payload bytes arbitrary except MAC example; not semantic/captured wire evidence",
+  "vectors": [
+    {
+      "name": "command",
+      "fields": [
+        255,
+        12,
+        1,
+        0
+      ],
+      "id": "0x10c00ff",
+      "dlc": 2,
+      "rtr": 0,
+      "hop": 1,
+      "payload": "1234",
+      "envelope": "4c480100ff000c0102011234"
+    },
+    {
+      "name": "status",
+      "fields": [
+        255,
+        12,
+        1,
+        1
+      ],
+      "id": "0x110c00ff",
+      "dlc": 2,
+      "rtr": 0,
+      "hop": 0,
+      "payload": "1234",
+      "envelope": "4c480100ff000c1102001234"
+    },
+    {
+      "name": "lookup-response",
+      "fields": [
+        4660,
+        12,
+        2,
+        1
+      ],
+      "id": "0x120c1234",
+      "dlc": 6,
+      "rtr": 0,
+      "hop": 1,
+      "payload": "aabbccddeeff",
+      "envelope": "4c48010034120c120601aabbccddeeff"
+    },
+    {
+      "name": "config-start",
+      "fields": [
+        65535,
+        12,
+        3,
+        0
+      ],
+      "id": "0x30cffff",
+      "dlc": 0,
+      "rtr": 0,
+      "hop": 1,
+      "payload": "",
+      "envelope": "4c480100ffff0c030001"
+    },
+    {
+      "name": "rtr-dlc8",
+      "fields": [
+        63,
+        3,
+        1,
+        0
+      ],
+      "id": "0x103003f",
+      "dlc": 8,
+      "rtr": 1,
+      "hop": 1,
+      "payload": "",
+      "envelope": "4c4801013f0003010801"
+    },
+    {
+      "name": "max-id",
+      "fields": [
+        65535,
+        255,
+        15,
+        1
+      ],
+      "id": "0x1fffffff",
+      "dlc": 8,
+      "rtr": 0,
+      "hop": 0,
+      "payload": "0001020304050607",
+      "envelope": "4c480100ffffff1f08000001020304050607"
+    }
+  ]
+}

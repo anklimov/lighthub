@@ -1,0 +1,2 @@
+# Product
+Три режима: CAN-only, ESP-NOW-only, Dual Gateway. ESPHome управляет удаленными LightHub items через штатные entities и локальные automations, HA Native API. Gateway двунаправленно пересылает пакеты по явным маршрутам. Старые CAN slave не меняются. Entities задаются явно; автоматическое создание всех items и multi-gateway mesh вне v1. Offline не равен OFF; после reconnect запросить статус.
