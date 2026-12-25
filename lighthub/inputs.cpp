@@ -26,6 +26,9 @@ e-mail    anklimov@gmail.com
 #endif
 #include "main.h"
 #include "itemCmd.h"
+#ifndef NOIP
+#include "templateStr.h"
+#endif
 
 #ifndef DHT_DISABLE
 #if defined(ARDUINO_ARCH_ESP8266) || defined(ARDUINO_ARCH_ESP32)
@@ -795,6 +798,11 @@ if (newState!=store->state && cause!=CHECK_INTERRUPT) debugSerial<<F("#")<<pin<<
         if (cause != CHECK_INTERRUPT) 
         {
             onContactChanged(contactState);
+            // The contact handler already handled this exact string scmd/rcmd.
+            // Keep independent actions (e.g. click) even if their text is identical.
+            if (currentInputObject == inputObj && cmd && cmd->type == aJson_String &&
+                cmd == aJson.getObjectItem(inputObj, contactState ? "scmd" : "rcmd"))
+                cmd = NULL;
             store->delayedState=false;
         }
         else
@@ -1179,21 +1187,30 @@ void Input::onContactChanged(int newValue) {
     debugSerial << F("LEGACY IN:") << (pin) << F("=") << newValue << endl;
     if (emit && emit->type == aJson_String) {
 #ifdef WITH_DOMOTICZ
-        if (getIdxField())
-        {  (newValue) ? publishDataToDomoticz(0, emit, "{\"command\":\"switchlight\",\"idx\":%s,\"switchcmd\":\"On\"}",
-            : publishDataToDomoticz(0,emit,"{\"command\":\"switchlight\",\"idx\":%s,\"switchcmd\":\"Off\"}",getIdxField());	                                               getIdxField())
-                       : publishDataToDomoticz(0, emit,
-                                               "{\"command\":\"switchlight\",\"idx\":%s,\"switchcmd\":\"Off\"}",
-                                               getIdxField());
-                          } else
+        if (char *idx = getIdxField())
+        {
+            publishDataToDomoticz(0, emit, "{\"command\":\"switchlight\",\"idx\":%s,\"switchcmd\":\"%s\"}",
+                                   idx, newValue ? "On" : "Off");
+        } else
 #endif
 {
 #if not defined (NOIP)    
-char addrstr[MQTT_TOPIC_LENGTH];
-strncpy(addrstr,emit->valuestring,sizeof(addrstr));
 if (mqttClient.connected() && !ethernetIdleCount)
 {
-if (!strchr(addrstr,'/')) setTopic(addrstr,sizeof(addrstr),T_OUT,emit->valuestring);
+        char addrstr[MQTT_TOPIC_LENGTH];
+        aJsonObject *edge = newValue ? scmd : rcmd;
+        if (edge && edge->type == aJson_String && strstr(emit->valuestring, "${"))
+        {
+            // Explicit string commands no longer pass through executeCommand.
+            templateStream topic(emit->valuestring, 0);
+            addrstr[topic.readBytesUntil('\0', addrstr, sizeof(addrstr) - 1)] = '\0';
+        }
+        else
+        {
+            strncpy(addrstr, emit->valuestring, sizeof(addrstr) - 1);
+            addrstr[sizeof(addrstr) - 1] = '\0';
+        }
+        if (!strchr(addrstr,'/')) setTopic(addrstr,sizeof(addrstr),T_OUT,emit->valuestring);
 
         if (newValue) {  //send set command
             if (!scmd) {mqttClient.publish(addrstr, "ON", true); debugSerial<<F("Emit:")<<addrstr<< F("->") << "ON"<<endl;}
@@ -1291,10 +1308,10 @@ bool Input::publishDataToDomoticz(int pollTimeIncrement, aJsonObject *emit, cons
 if (emit && emit->type == aJson_String)
 {
     debugSerial << F("\nDomoticz valstr:");
-    char valstr[50];
+    char valstr[80];
     va_list args;
     va_start(args, format);
-    vsnprintf(valstr, sizeof(valstr) - 1, format, args);
+    vsnprintf(valstr, sizeof(valstr), format, args);
     va_end(args);
     debugSerial << valstr;
     if (mqttClient.connected() && !ethernetIdleCount)
