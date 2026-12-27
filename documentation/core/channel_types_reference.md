@@ -35,7 +35,7 @@
 | **22** | `MERCURY` | Mercury Energy Meter | Счётчик энергии Mercury по RS485/Modbus | `[адрес, baud, "8N1", уровень_доступа, пароль, pollingInterval_ms(дефолт 10000)]` |
 | **23** | `SPRINKLR` | Irrigation System | Система автоматического полива с многозональным управлением | `[23, {конфиг}]` или `[23, имя, {зоны}]` |
 
-> **Примечание о доступности по целям сборки** (из build-flags): SPRINKLER — due, esp32-wifi, esp32c3-wifi, lighthub21, nrf52840; MERCURY — due, lighthub21, stm32; ELEVATOR — только custom-build mega2560-optiboot; HUMIDIFIER — только custom-build lighthub21; UARTBRIDGE — отключён (закомментирован) во всех стандартных build-flags.
+> **Примечание о доступности по целям сборки** (из build-flags): SPRINKLER — due, esp32-wifi, esp32c3-wifi, lighthub21, nrf52840; MERCURY — due, lighthub21; ELEVATOR — только custom-build mega2560-optiboot; HUMIDIFIER — только custom-build lighthub21; UARTBRIDGE — отключён (закомментирован) во всех стандартных build-flags.
 
 ---
 

@@ -10,3 +10,5 @@
 -DAC_DISABLE
 -DPID_DISABLE
 -DUIPETHERNET
+# Fit the Ethernet stack and firmware in the F103RB's 128 KiB flash.
+-flto

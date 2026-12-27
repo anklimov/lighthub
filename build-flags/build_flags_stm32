@@ -39,5 +39,7 @@
 -D HAL_ETH_MODULE_DISABLED
 #HAL_SD_MODULE_DISABLED
 #HAL_DAC_MODULE_DISABLED
--DMERCURY_ENABLE
+# Mercury requires a configured Modbus UART, absent on this target.
+#-DMERCURY_ENABLE
+-flto
 -D ROTARYENCODER

@@ -428,7 +428,7 @@
 | Тип | Цели сборки (build-flags) |
 |-----|---------------------------|
 | SPRINKLER (23) | due, esp32-wifi, esp32c3-wifi, lighthub21, nrf52840 |
-| MERCURY (22) | due, lighthub21, stm32 |
+| MERCURY (22) | due, lighthub21 |
 | ELEVATOR (19) | только custom-build mega2560-optiboot (ELEVATOR\_ENABLE) |
 | HUMIDIFIER (21) | только custom-build lighthub21 (HUMIDIFIER\_ENABLE) |
 | UARTBRIDGE (15) | закомментирован во всех стандартных build-flags (UARTBRIDGE\_ENABLE) |

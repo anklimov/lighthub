@@ -6,6 +6,7 @@
 .DS_Store
 CMakeListsPrivate.txt
 custom-build-flags/*
+custom-build-flags.saved/
 custom-build-flags/build_flags_due
 custom-build-flags/build_flags_esp32
 custom-build-flags/build_flags_esp8266
