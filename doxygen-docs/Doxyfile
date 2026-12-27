@@ -2,7 +2,7 @@
 # Run from repo root:  doxygen doxygen-docs/Doxyfile
 
 PROJECT_NAME           = "LightHub"
-PROJECT_NUMBER         = 4.6.0
+PROJECT_NUMBER         = 5.0.0
 PROJECT_BRIEF          = "Open-source smart home controller firmware"
 OUTPUT_DIRECTORY       = .
 INPUT                  = ../lighthub

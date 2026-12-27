@@ -1,6 +1,8 @@
 # Заливка прошивки
 
-> Источник: Wiki LightHub (lazyhome.ru), страница «заливка\_прошивки». Снапшот от 2026-10-02.
+Сначала сохраните рабочую конфигурацию **вне платы**. Выберите [образ v5.0.0 по модели и поддержке HTTP API v1](../../compiled/README.md). Для LightHub с W5500 на CS 53 нужен `lighthub21`, для обычной Arduino Due с Ethernet Shield — `due`. Это разные сборки на одном процессоре.
+
+Если контроллер уже поддерживает HTTP API v1, см. [обновление через Studio](../core/ota.md). Для первого подключения после прошивки откройте [LightHub Studio](../integrations/lighthub_studio.md), сверьте MAC и импортируйте снимок.
 
 ## Заливка уже откомпилированной прошивки
 
@@ -181,7 +183,7 @@ platformio - намного более гибкое и профессионал�
 
 ---
 
-## Сверка с кодом (2026-10-02)
+## Целевые сборки v5.0.0
 
 **Фактические окружения (env) в `platformio.ini`:**
 
@@ -201,15 +203,12 @@ platformio - намного более гибкое и профессионал�
 | `controllino` | Controllino (AVR) | `controllino/` |
 | `stm32` | STM32 (olmexino) + WIZNET 5X00 | `stm32/` |
 | `stm32-enc2860` | STM32 + ENC28J60 | `stm32-enc2860/` |
-| `stm32-noip` | STM32, без IP-стека (LightSpot) | — (папки нет) |
+| `stm32-noip` | STM32, без IP-стека (LightSpot) | `stm32-noip/` |
 
 (Также в `platformio.ini` есть служебные env `Upload_ISP` и `fuses_bootloader` для прошивки OPTIBOOT — они не являются целевыми сборками.)
 
-**Папки в `compiled/`:** `controllino`, `due`, `DUE_16u2_reflash`, `esp32-wifi`, `esp32c3-wifi`, `esp8266-wifi`, `lighthub21`, `m5stack`, `mega2560`, `mega2560-5100`, `Mega2560-optiboot`, `mega2560slim`, `nrf52840`, `nrf52840-5500`, `stm32`, `stm32-enc2860`, `tools`.
-
 **Расхождения wiki ↔ кода:**
 - Список целей в wiki устарел: упоминаются несуществующие env `mega2560slim-5100`, `mega2560-5500`, `due-5100`, `due-5500`. В текущем `platformio.ini` их нет — для DUE и Mega используется универсальный Wiznet-драйвер (`due`, `mega2560`). Список в тексте исправлен по факту (см. примечание выше).
-- `nrf52840-5500` в wiki указан как env, в `platformio.ini` такого env нет (есть только `nrf52840`), но в `compiled/` папка `nrf52840-5500/` присутствует — вероятно, это отдельная уже скомпилированная сборка, не являющаяся отдельным env.
-- `stm32-noip` — есть в `platformio.ini`, но готовой папки в `compiled/` нет.
+- `nrf52840-5500` — старый файл, отдельной цели с таким именем нет. Используйте `nrf52840/firmware.hex`.
 - `DUE_16u2_reflash/` в `compiled/` — утилита для перепрошивки USB-чипа 16u2, не целевая сборка.
 - Замечание о DUE: инструкция про правку `variant.cpp` (добавление `void USART0_Handler(void) __attribute__((weak));`) актуальна — в репозитории собственного `lighthub/variant.cpp` нет, используется вариант DUE из пакета PlatformIO `framework-arduinosam`.

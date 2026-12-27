@@ -1,8 +1,12 @@
 # Документация LightHub
 
-Мастер-индекс документации репозитория. Язык файла указан в колонке «Я» (RU/EN).
-Сверка с кодом выполнена на дату 2026-10-02 (v4.5.2+); эталоном служит исходный код,
-за ним — [снапшот официальной Wiki](reference/dokuwiki-2026-10-02/README.md).
+## С чего начать
+
+**[LightHub Studio — рекомендуемый способ настройки и управления контроллерами](integrations/lighthub_studio.md)** с HTTP API v1. В приложении Home Assistant можно собрать схему без платы, импортировать работающую конфигурацию, сохранить снимок и добавить каналы в HA без правки YAML.
+
+* [Выбрать прошивку v5.0.0 для своей платы](../compiled/README.md) · [Как прошить](hardware/flashing.md)
+* [Проверить HTTP API v1, MQTT и ревизии Flash/RAM](core/studio_api.md)
+* [Настроить загрузку с портала или собственного сервера](core/config_file_workflow.md)
 
 ## core/ — протокол, конфигурация, команды
 
@@ -35,7 +39,8 @@
 | [can\_lightspot.md](integrations/can_lightspot.md) | RU | CAN-шина, lightspot, протокол datagram, шлюз |
 | [modbus\_setup.md](integrations/modbus_setup.md) | RU | Настройка Modbus (v2), режим шлюза IP-Modbus |
 | [1wire\_sensors.md](integrations/1wire_sensors.md) | RU | Подключение 1-wire датчиков |
-| [homeassistant.md](integrations/homeassistant.md) | RU | Интеграция с Home Assistant |
+| [lighthub_studio.md](integrations/lighthub_studio.md) | RU | LightHub Studio: первый проект, снимки, запись, MQTT Discovery |
+| [homeassistant.md](integrations/homeassistant.md) | RU | Home Assistant: ручная настройка MQTT в YAML |
 | [openhab.md](integrations/openhab.md) | RU | Интеграция с OpenHAB |
 | [work\_remotely.md](integrations/work_remotely.md) | RU | Работа дистанционно (cloud-брокеры) |
 

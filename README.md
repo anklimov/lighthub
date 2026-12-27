@@ -1,10 +1,22 @@
 # LightHub
 LightHub is a Flexible open-software and open-hardware Smart Home controller for Arduino-Mega, Arduino Due, ESP8266, ESP32, ESP32-C3, STM32, NRF52840 and M5Stack.
-Useful links:
+
+## Start with LightHub Studio
+
+**[LightHub Studio 1.0](https://github.com/anklimov/lighthub-studio) is the recommended way to manage LightHub controllers with HTTP API v1.** Install it as a Home Assistant app, edit the wiring diagram and JSON side by side, keep snapshots and publish selected channels via MQTT Discovery. The controller runs its local logic independently.
+
+[Add the repository to Home Assistant](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fanklimov%2Flighthub-studio) · [Быстрый старт на русском](documentation/integrations/lighthub_studio.md) · [Firmware by board](compiled/README.md)
+
+* **Try it without hardware:** open **Новый проект → Кнопка → свет → Создать черновик**. No controller or MQTT broker required.
+* **Already running LightHub?** Back up the configuration before upgrading. With v5.0.0 on a [compatible target](compiled/README.md), verify the MAC and choose **Подключить → Только снимок → Проверить и импортировать**. Sending a project replaces the entire configuration and disables automatic portal downloads.
+
+![LightHub Studio: button 42 toggles the door light](https://raw.githubusercontent.com/anklimov/lighthub-studio/v1.0.0/docs/editor.png)
+
+## Project links
 
   * [Article/RU](https://geektimes.ru/post/295109/) 
 
-  * [HOME-site/RU](http://lazyhome.ru)
+  * [Project website (RU)](https://www.lazyhome.ru/)
 
   * [WIKI/RU](https://www.lazyhome.ru/dokuwiki/doku.php?id=start)
 
@@ -14,7 +26,8 @@ Useful links:
 
   * [Latest release notes](https://github.com/anklimov/lighthub/releases)
 
-Highlights of the current release line (v4.4.0+):
+## LightHub v5.0.0
+* [Controller API v1](documentation/core/studio_api.md) — board identification, build features, diagnostics and separate revisions for saved and running configurations. MQTT now also reports `$ip` and `$info`.
 * Full-featured CAN driver released — controller-to-controller communication over 2-wire CAN bus, "lightspot" non-IP peripheral controllers ([CAN docs](documentation/integrations/can_lightspot.md))
 * Sprinkler controller module (CH 23) released — autonomous water-tank watering system ([docs](documentation/modules/Sprinkler_module.md))
 * Multivent module (CH 18) — multi-zone ventilation/HVAC control ([docs](documentation/modules/multivent_module_description.md))
@@ -55,7 +68,7 @@ Scalability of Lighthub is virtually unlimited: Setup so many controllers you ne
 * [Configuration examples](documentation/examples/README.md): ready-to-adapt JSON samples, leveled easy/complex
 * [Russian-language Wiki](https://www.lazyhome.ru/dokuwiki/doku.php)
 * [Developer documentation site](https://anklimov.github.io/) (Doxygen + developer notes)
-* [Browser Plugin for searching and configure controllers](https://github.com/anklimov/zeroconf-lighthub)
+* [Legacy browser plugin](https://github.com/anklimov/zeroconf-lighthub) for installations without Home Assistant
 * [Release notes](https://github.com/anklimov/lighthub/releases)
 
 # Platforms specific details:

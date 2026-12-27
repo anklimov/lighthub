@@ -17,7 +17,7 @@ Known issues and deferred items (code and docs). Format: `ID — item — contex
   transport and secret redaction on all logging paths.
 
 - **AC-LEGACY** — Remove the legacy `queit` subitem alias for AC quiet mode
-  (`out_ac.cpp`, `QUIET_LEGACY_P`). Fixed the typo to `quiet` in v4.6.0; drop the alias
+  (`out_ac.cpp`, `QUIET_LEGACY_P`). Fixed the typo to `quiet` in v5.0.0; drop the alias
   in the next major release.
 - **RGB-DEAD** — The `/RGB` topic suffix is dead: `S_RGB` is not handled by the core
   (`item.cpp`) nor by color drivers (`colorchannel.cpp`); numeric strings in the common/`/set`
@@ -47,6 +47,6 @@ Known issues and deferred items (code and docs). Format: `ID — item — contex
 - **DOC-SITE** — lighthub.github.io: push, optional CI regeneration of Doxygen on code
   changes.
 
-## Release v4.6.0 (see RELEASE_PLAN_v4.6.0.md)
+## Release v5.0.0
 
-- Build all 16 targets, attach binaries, tag `v4.6.0`, release notes.
+- Verify [Studio and OTA on hardware](documentation/core/studio_api.md) before publishing the GitHub release.

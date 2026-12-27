@@ -14,9 +14,10 @@ It turns a microcontroller into an MQTT-enabled controller for:
 
 ## Getting started
 
+- [LightHub Studio](https://github.com/anklimov/lighthub-studio) is the recommended management interface for HTTP API v1 controllers. See `documentation/integrations/lighthub_studio.md` for setup and `documentation/core/studio_api.md` for protocol checks.
 - In-repo user documentation (RU): `documentation/README.md`
 - Wiki: https://www.lazyhome.ru/dokuwiki/doku.php?id=start
-- Project site: https://lighthub.github.io/
+- Project site: https://www.lazyhome.ru/
 
 ## Core concepts
 

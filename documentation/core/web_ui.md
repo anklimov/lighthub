@@ -1,6 +1,8 @@
 # Интерфейс настройки контроллера
 
-> Источник: Wiki LightHub (lazyhome.ru), страница «интерфейс\_настройки». Снапшот от 2026-10-02.
+Для настройки контроллера рекомендуем [LightHub Studio](../integrations/lighthub_studio.md). С платой по HTTP работает хост Home Assistant. Откройте Studio в браузере, найдите плату по mDNS или укажите IP и начните с **Только снимок**. Для диагностики см. [HTTP API v1](studio_api.md).
+
+## Варианты без Home Assistant
 
 ### Интерфейс настройки контроллера
 
@@ -85,4 +87,4 @@ https://github.com/anklimov/zeroconf-lighthub
 - Корректно: обращение по адресу контроллера (`http://<ip>` / `http://<имя>.local`) приводит к 301-редиректу на страницу управления с публичного ресурса: `httpHandler` в `lighthub/main.cpp:264-286` отвечает `Location: http://<REDIRECTION_URL>?mac=...&ip=...&port=...&name=...`. По умолчанию `REDIRECTION_URL` для esp32-wifi задан как `http://lazyhome.ru/pwa` (`build-flags/build_flags_esp32-wifi`), то есть «портал» подгружается с lazyhome.ru и дальше использует HTTP API контроллера.
 - Корректно: MDNS-анонс контроллера реализован (`MDNS.addService("http", "tcp", OTA_PORT)`, main.cpp:650; на STM — `mdns.addServiceRecord`, main.cpp:1332), на этом основан поиск плагина через zeroconf\_lookup.
 - Корректно: веб-контент не размещается в памяти контроллера — в коде есть только HTTP API: `GET/POST /item/<имя>`, `GET /ram/[<имя>]`, `POST /command/<команда>` (подача CLI-команд по HTTP), `POST /config.json` (локальное изменение конфига отключает загрузку с портала, main.cpp:368-374).
-- Примечание: ограничение Chrome на доступ внешних страниц к локальной сети — особенность браузеров, описана верно; рекомендация по fireFox/плагину актуальна.
+- Возможность обращения внешней страницы к локальному адресу зависит от браузера и его настроек.
