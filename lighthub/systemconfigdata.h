@@ -73,4 +73,5 @@ const char EEPROM_signature[] = EEPROM_SIGNATURE;
         flashpwd OTApwd; 
         flashstr ETAG;          
       } systemConfigData;
- #pragma (pop) 
+ #pragma pack(pop)
+ static_assert(sizeof(systemConfigData) == 128, "LHC3 storage layout changed");

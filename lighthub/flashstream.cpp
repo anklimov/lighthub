@@ -41,6 +41,25 @@ NRFFlashStorage EEPROM;
 //FLASH_PAGE_SIZE = 0x400
 #endif
 
+unsigned int configCapacity()
+{
+#if defined(FS_STORAGE)
+    return MAX_JSON_CONF_SIZE;
+#else
+    unsigned long bytes = MAX_JSON_CONF_SIZE;
+#if defined(ARDUINO_ARCH_AVR) || defined(ARDUINO_ARCH_STM32)
+    const unsigned long storage = (unsigned long)E2END + 1;
+#elif defined(ESP8266) || defined(ESP32)
+    const unsigned long storage = EEPROM.length();
+#endif
+#if defined(ARDUINO_ARCH_AVR) || defined(ARDUINO_ARCH_STM32) || defined(ESP8266) || defined(ESP32)
+    if (storage <= (EEPROM_offsetJSON)) return 0;
+    if (bytes > storage - (EEPROM_offsetJSON)) bytes = storage - (EEPROM_offsetJSON);
+#endif
+    return bytes - 1;
+#endif
+}
+
 #if defined(FS_STORAGE)
 
 
@@ -110,7 +129,11 @@ NRFFlashStorage EEPROM;
     void flashStream::flush()  {fs.flush(); debugSerial<<filename<<"  Flushed\n";};
     size_t flashStream::write(uint8_t ch) 
                 {
-                    return fs.write(ch);
+                    if ((textMode && fs.position() >= streamSize) || !fs.write(ch)) {
+                        setWriteError();
+                        return 0;
+                    }
+                    return 1;
                     };
    
  flashStream::~flashStream () {if (fs) fs.close();} ;
@@ -133,7 +156,7 @@ NRFFlashStorage EEPROM;
                  switch (fileNum) {
                    case FN_CONFIG_JSON:     
                         pos = 0;
-                        streamSize = MAX_JSON_CONF_SIZE;  
+                        streamSize = configCapacity() + 1;
                         startPos = EEPROM_offsetJSON;
                         textMode = true;
                         #ifdef OTA_ENABLE
@@ -219,7 +242,7 @@ NRFFlashStorage EEPROM;
         else    errorSerial<<"Commit error. len:"<<EEPROM.length()<<endl;       
         #elif  defined(__SAM3X8E__) //|| defined (ARDUINO_ARCH_STM32)
         if (samBufferPos)
-             EEPROM.write(startPos+pos-samBufferPos,(byte*)samBuffer,samBufferPos);    
+              if (!EEPROM.write(startPos+pos-samBufferPos,(byte*)samBuffer,samBufferPos)) setWriteError();
         samBufferPos=0;     
         #elif defined (ARDUINO_ARCH_STM32)
         eeprom_buffer_flush();
@@ -227,8 +250,12 @@ NRFFlashStorage EEPROM;
    };
    
 
-    size_t flashStream::write(uint8_t ch) 
+    size_t flashStream::write(uint8_t ch)
             {
+               if (pos >= streamSize || (textMode && pos == streamSize - 1 && ch != EOFchar)) {
+                   setWriteError();
+                   return 0;
+               }
                #if defined(__AVR__)
                   EEPROM.update(startPos+pos++,(char)ch);
                   return 1;
@@ -237,7 +264,10 @@ NRFFlashStorage EEPROM;
                if (samBufferPos==sizeof(samBuffer))
                         {            
                            samBufferPos = 0;
-                           EEPROM.write(startPos+pos-sizeof(samBuffer),(byte*)samBuffer,sizeof(samBuffer));     
+                           if (!EEPROM.write(startPos+pos-sizeof(samBuffer),(byte*)samBuffer,sizeof(samBuffer))) {
+                               setWriteError();
+                               return 0;
+                           }
 
                         }
            
@@ -273,13 +303,14 @@ NRFFlashStorage EEPROM;
      
    #endif    
 */
-    #if defined(ESP8266) || defined(ESP32)      
-     void flashStream::putEOF()  
-            {
-                if (textMode) write (EOFchar);
-                EEPROM.commit();
-            };
-    #endif        
+    // ArduinoOTA calls putEOF even after a GET, including an aborted download.
+    // A read must never truncate the configuration or invalidate its ETag.
+    void flashStream::putEOF()
+    {
+        if (openmode != 'w' || !textMode) return;
+        write(EOFchar);
+        textMode = false;
+    }
 
  void flashStream::close()  
     {  
@@ -288,7 +319,9 @@ NRFFlashStorage EEPROM;
                               putEOF();
                               debugSerial<<F("EOF")<<endl;
                               }
-      #if defined (ARDUINO_ARCH_STM32)
+      #if defined(ESP8266) || defined(ESP32)
+      if (!EEPROM.commit()) setWriteError();
+      #elif defined (ARDUINO_ARCH_STM32)
       eeprom_buffer_flush();
       #endif                 
                  

@@ -1,5 +1,6 @@
 #include "config.h"
 #include "main.h"
+#include "provisioning.h"
 
 
 String             systemConfig::getMACString()
@@ -21,8 +22,7 @@ int systemConfig::openStream(char mode)
 
 bool             systemConfig::isValidSysConf()
 {    
-     if (!stream) return false; 
-     openStream('r');
+     if (!stream || !openStream('r')) return false;
      stream->seek(offsetof(systemConfigData,signature));
      for (int i=0;i<sizeof(systemConfigData::signature);i++)
         if (stream->read()!=EEPROM_signature[i])
@@ -131,17 +131,38 @@ bool             systemConfig::isValidSysConf()
     return NULL;
  }
  
+uint16_t systemConfig::readPortal(flashstr &server)
+{
+    if (!getServer(server, sizeof(server))) {
+        static const char fallback[] PROGMEM = CONFIG_SERVER;
+        static_assert(sizeof(fallback) <= sizeof(server), "CONFIG_SERVER too long for LHC3");
+        strcpy_P(server, fallback);
+    }
+    return provisioning::serverPort(server);
+}
+
  bool             systemConfig::setServer(char* url)
  {
-  if (!stream || !isValidSysConf() || (strlen(url)>=sizeof(systemConfigData::configURL))) return false; 
-    openStream('r');
-    stream->seek(offsetof(systemConfigData,configURL));   
-    stream->print(url);   
-    int bytes = stream->write((uint8_t)'\0');
-    stream->close();  
-    return bytes;
+    if (!provisioning::serverPort(url) || !isValidSysConf() || !openStream('r')) return false;
+    stream->seek(offsetof(systemConfigData,configURL));
+    stream->clearWriteError();
+    const size_t bytes = strlen(url) + 1;
+    const size_t written = stream->write((const uint8_t *)url, bytes);
+    stream->close();
+    return written == bytes && !stream->getWriteError();
  }
   
+
+bool systemConfig::readNetwork(uint8_t (&addresses)[16])
+{
+    static_assert(offsetof(systemConfigData, configURL) - offsetof(systemConfigData, ip)
+                  == sizeof(addresses), "Unexpected LHC3 network layout");
+    if (!isValidSysConf() || !openStream('r')) return false;
+    stream->seek(offsetof(systemConfigData, ip));
+    const size_t n = stream->readBytes((char *)addresses, sizeof(addresses));
+    stream->close();
+    return n == sizeof(addresses);
+}
 
  bool             systemConfig::getIP(IPAddress& ip)
  {
@@ -234,20 +255,20 @@ bool             systemConfig::isValidSysConf()
 
  bool             systemConfig::clear()
  {
-   if (!stream) return false; 
-    openStream('w');
+    if (!stream || !openStream('w')) return false;
+    stream->clearWriteError();
     stream->seek(0);
      for (unsigned int i = 0; i < stream->getSize(); i++) {
         stream->write((uint8_t)'\0');
     }
      stream->seek(offsetof(systemConfigData,signature));
      for (unsigned int i=0;i<sizeof(systemConfigData::signature);i++)
-        if (stream->write(EEPROM_signature[i]));
+        stream->write(EEPROM_signature[i]);
     stream->close();
-    setETAG("");
-    setSerialDebuglevel(7);
-    setUdpDebuglevel(7);
-    return true;
+    if (stream->getWriteError()) return false;
+    systemConfigFlags flags = {};
+    flags.serialDebugLevel = flags.udpDebugLevel = 7;
+    return setConfigFlags(flags);
  }
  
 systemConfigFlags systemConfig::getConfigFlags()
@@ -270,14 +291,13 @@ systemConfigFlags systemConfig::getConfigFlags()
 
 bool systemConfig::setConfigFlags(systemConfigFlags flags)
 {
-    if (!stream || !isValidSysConf()) return false; 
-    openStream('r');
+    if (!isValidSysConf() || !openStream('r')) return false;
+    stream->clearWriteError();
     stream->seek(offsetof(systemConfigData,configFlags));   
 
     int bytes = stream->write((uint8_t *) &flags, sizeof (flags));
     stream->close();  
-    return bytes;
-   
+    return bytes == sizeof(flags) && !stream->getWriteError();
 }
 
  bool             systemConfig::getSaveSuccedConfig()
@@ -347,42 +367,95 @@ uint8_t           systemConfig::getUdpDebuglevel()
   return flags.udpDebugLevel;    
 }
 
- String           systemConfig::getETAG()
+bool systemConfig::setETAG(const char *etag)
 {
-debugSerial<<F("Get ETAG: ")<<currentConfigETAG<<endl;     
-return String("\"")+currentConfigETAG+String("\"");
+    return provisioning::parseTag(etag, currentConfigETAG);
 }
 
-bool             systemConfig::setETAG(String etag)
+// An interrupted in-place write must never inherit the old file's validator.
+bool systemConfig::beginConfigWrite()
 {
-int firstPos = etag.indexOf('"');
-int lastPos =  etag.lastIndexOf('"');
-
-if ((firstPos>=0) && (lastPos>0)) currentConfigETAG=etag.substring(firstPos+1,lastPos);
-   else currentConfigETAG=etag;   
-debugSerial<<F("Set ETAG: ")<<currentConfigETAG<<endl;   
-return 1;
+    if (!saveETAG("\1")) return false;
+    parseOffset = 0;
+    stored = StoredConfig::Invalid;
+    stream->clearWriteError();
+    return stream->openConfig('w');
 }
 
-bool             systemConfig::saveETAG()
+bool systemConfig::finishConfigWrite(const char *tag, bool complete)
 {
-  if (!stream || !isValidSysConf() || (currentConfigETAG.length()>=sizeof(systemConfigData::ETAG))) return false; 
-    openStream('r');
-    stream->seek(offsetof(systemConfigData,ETAG));   
-    stream->print(currentConfigETAG);   
-    int bytes = stream->write((uint8_t)'\0');
-    stream->close();  
-    if (bytes) debugSerial<<F("Saved ETAG:")<<currentConfigETAG<<endl;   
-    return bytes;   
+    stream->close();
+    if (!complete || stream->getWriteError() || !saveETAG(tag)) return false;
+    stored = StoredConfig::Present;
+    return true;
 }
 
-bool             systemConfig::loadETAG()
+#ifdef OTA_ENABLE
+uint16_t systemConfig::pushConfig(Stream &body, long length)
 {
-  if (!stream || !isValidSysConf()) return false; 
-    openStream('r');
-    stream->seek(offsetof(systemConfigData,ETAG));   
-    currentConfigETAG=stream->readStringUntil(0);
-    stream->close(); 
-    debugSerial<<F("Loaded ETAG:")<<currentConfigETAG<<endl;   
-    return currentConfigETAG.length();
+    if (length < 2) return 400;
+    if (length > (long)configCapacity()) return 413;
+    provisioning::PushRevision rev;
+    uint8_t buf[32];
+    bool started = false;
+    while (length > 0) {
+        wdt_res();
+        const size_t n = length > (long)sizeof(buf) ? sizeof(buf) : (size_t)length;
+        if (body.readBytes((char *)buf, n) != n) {
+            if (started) stream->close();
+            return 400;
+        }
+        if (!started) {
+            if (buf[0] != '{') return 400;
+            if (!beginConfigWrite()) return 500;
+            started = true;
+        }
+        for (size_t i = 0; i < n; ++i) {
+            if (!stream->write(buf[i])) {
+                stream->close();
+                return 500;
+            }
+            rev.add(buf[i]);
+        }
+        length -= n;
+    }
+    flashstr tag;
+    rev.format(tag);
+    if (!finishConfigWrite(tag, true) || !setLoadHTTPConfig(false)) return 500;
+    return 200;
+}
+#endif
+
+bool systemConfig::saveETAG(const char *etag)
+{
+    const size_t bytes = strlen(etag) + 1;
+    if (bytes > sizeof(flashstr) || !isValidSysConf() || !openStream('r')) return false;
+    stream->seek(offsetof(systemConfigData, ETAG));
+    stream->clearWriteError();
+    const size_t written = stream->write((const uint8_t *)etag, bytes);
+    stream->close();
+    return written == bytes && !stream->getWriteError();
+}
+
+bool systemConfig::readETAG(flashstr &etag)
+{
+    etag[0] = 0;
+    if (!isValidSysConf() || !openStream('r')) return false;
+    stream->seek(offsetof(systemConfigData, ETAG));
+    size_t i = 0;
+    for (; i < sizeof(etag); ++i) {
+        int c = stream->read();
+        if (c <= 0 || !provisioning::tokenChar(c)) {
+            stream->close();
+            if (c != 0) etag[0] = 0;
+            else etag[i] = 0;
+            // Legacy tags outside the supported alphabet must not prevent
+            // booting an otherwise valid config. Only 0x01 marks a torn write.
+            return c >= 0 && !(i == 0 && c == 1);
+        }
+        etag[i] = c;
+    }
+    stream->close();
+    etag[0] = 0;
+    return true; // legacy unterminated field: reload without a validator
 }

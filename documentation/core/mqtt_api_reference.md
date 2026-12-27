@@ -166,6 +166,12 @@ myhome/lighthub01/$command
 - `get`
 - `load` и др.
 
+#### `$ip` и `$info` (retained, рядом с `$name`)
+
+`myhome/lighthub01/$ip` — фактический IPv4 контроллера, например `192.168.1.10`. Порт API берётся отдельно из `build.ota_port`.
+
+`myhome/lighthub01/$info` — [JSON состояния контроллера](studio_api.md#mqtt), общий с `GET /api/v1/info`: MPU, MAC, сборка, опции `help` в `build`, лимит, состояние Flash и RAM, обе ревизии, адрес и URI портала, флаги `get` и `save`, уровни и состояние отправителя `log`, сохранённые настройки `network`. Оба топика публикуются при подключении и изменениях, включая сборки с `NO_HOMIE`. Для определения доступности использовать `$state`.
+
 #### `$stats` (два retained-топика, публикуются каждые 30 сек)
 ```
 myhome/lighthub01/$stats/uptime    → 12345     (uptime, сек)
@@ -379,7 +385,8 @@ curl  --user arduino:password -X POST http://192.168.1.10/item/ac_main/mode -d "
 
 | Endpoint | Метод | Описание |
 |----------|-------|---------|
-| `/config.json` | GET, POST | Загрузить/сохранить конфигурацию |
+| `/api/v1/info` | GET | [Состояние и ревизии](studio_api.md), Basic Auth |
+| `/config.json` | GET, POST | Читать/записать файл с Basic Auth. Push выключает Pull после записи; применение через `load` |
 | `/config.bin` | GET, POST | Системная конфигурация |
 | `/sketch` | POST | Загрузить прошивку (OTA) |
 | `/command/<cmd>` | POST | Выполнить CLI команду |

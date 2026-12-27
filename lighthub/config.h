@@ -7,6 +7,8 @@
 #include "flashstream.h"
 #include <IPAddress.h>
 #include "systemconfigdata.h"
+
+enum class StoredConfig : uint8_t { Unknown, Absent, Present, Invalid };
     
 
 /**
@@ -27,8 +29,8 @@ class systemConfig {
  private:
  /** @brief Flash (or SPIFFS) stream that backs the config storage. */
  flashStream * stream;
- /** @brief ETag of the currently stored remote config, in memory. */
- String currentConfigETAG;
+  /** Source revision of the active tree, independent of the stored revision. */
+  flashstr currentConfigETAG;
  /**
   * @brief Opens the backing stream in the given mode.
   * @param mode Stream open mode ('r', 'w', ...).
@@ -38,7 +40,9 @@ class systemConfig {
 
  public:  
  /** @brief MAC address of the controller, kept in memory after load. */
- macAddress mac;
+  macAddress mac;
+  StoredConfig stored = StoredConfig::Unknown;
+  unsigned int parseOffset = 0; // bytes consumed when Flash parsing stopped
 
  /** @brief Constructs a config manager without a backing storage. */
  systemConfig():currentConfigETAG() {stream=NULL;};
@@ -103,7 +107,7 @@ class systemConfig {
   * @brief Stores the URL of the remote configuration server in flash.
   * Falls back to the compile-time MY_CONFIG_SERVER / CONFIG_SERVER
   * when nothing is stored.
-  * @param url Null-terminated server URL.
+  * @param url Null-terminated host[:port][/base], at most 31 bytes.
   * @return true on success.
   */
  bool             setServer(char* url);
@@ -114,6 +118,10 @@ class systemConfig {
   * @return Pointer to buffer if a URL is stored, NULL otherwise.
   */
  char *           getServer(char * buffer, uint16_t bufLen);  
+ /** Resolve the saved or default endpoint. Returns its port, or 0 if invalid. */
+ uint16_t         readPortal(flashstr &server);
+ /** Saved IPv4 settings, not the current lease. No adjacent credential fields. */
+ bool             readNetwork(uint8_t (&addresses)[16]);
 
  /**
   * @brief Loads the static IP address from flash.
@@ -216,27 +224,16 @@ class systemConfig {
   * @return true on success.
   */
  bool             setLoadHTTPConfig(bool);
- /**
-  * @brief Returns the ETag of the current remote config, quoted for HTTP.
-  * @return ETag surrounded by double quotes (may be empty).
-  */
- String           getETAG();
- /**
-  * @brief Sets the in-memory ETag of the remote config (strips quotes).
-  * @param etag ETag string.
-  * @return true on success.
-  */
- bool             setETAG(String etag); 
- /**
-  * @brief Persists the in-memory ETag to flash.
-  * @return true on success.
-  */
- bool             saveETAG(); 
- /**
-  * @brief Loads the stored ETag from flash into memory.
-  * @return true if a non-empty ETag was loaded.
-  */
- bool             loadETAG(); 
+  const char *     activeETAG() const { return currentConfigETAG; }
+  bool             setETAG(const char *etag);
+  bool             saveETAG(const char *etag);
+  bool             readETAG(flashstr &etag);
+  bool             beginConfigWrite();
+  bool             finishConfigWrite(const char *tag, bool complete);
+#ifdef OTA_ENABLE
+  /** Stream an authorized Push into storage. Does not apply it to RAM. */
+  uint16_t         pushConfig(Stream &body, long length);
+#endif
 
  /**
   * @brief Returns whether static-IP-to-DHCP fallback is enabled.

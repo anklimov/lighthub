@@ -427,10 +427,10 @@ switch (state)
                 }
                 infoSerial<<F("CAN: config Loaded")<<endl;
                 configLocked--;
+                sysConf.setETAG(""); // CAN frame has no portal revision
                 cmdFunctionSave(0,NULL);
                 if (applyConfig()) ;
       //                  debugSerial.print(aJson.print(root,false));
-                sysConf.loadETAG();
                 state = canState::Idle;
                 return ;
             } 

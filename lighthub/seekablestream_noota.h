@@ -1,3 +1,4 @@
+// Fallback for environments without the ArduinoOTA dependency.
 #ifndef _SEEKABLESTREAM_H_
 #define _SEEKABLESTREAM_H_
 

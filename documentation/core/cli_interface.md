@@ -13,11 +13,11 @@
   * `mac de:ad:be:ef:fe:00` set and store MAC-address in EEPROM
   * `ip [ip[,dns[,gw[,subnet]]]]` - set static IP
   * `save` - save current config in NVRAM; ON|OFF - enable/disable autosave
-  * `get` [config addr]' - get config from pre-configured URL and store addr, ON|OFF - enable/disable download on startup
+  * `get` — запросить конфигурацию; `get host[:port][/base]` — запомнить адрес, включить загрузку при старте и запросить конфигурацию (по умолчанию 80 и `/cnf`); `get ON|OFF` — сменить только режим автозагрузки. [Примеры](studio_api.md).
   * `load` - load config from NVRAM
   * `pwd` - define and store MQTT password
   * `otapwd` - define and store HTTP API password
-  * `log [serial_loglevel] [udp_loglevel]` - define log level (0..7)
+  * `log serial_loglevel [udp_loglevel]` — сохранить и применить уровни Serial и UDP (0–9). Например, `log 7 6` включает отладку по Serial и информационные сообщения по UDP. `log 3` меняет только Serial. Проверка: поле `log` в [`/api/v1/info`](studio_api.md).
   * `kill` - test watchdog - в норме, приводит к перезапуску
   * `clear` - clear EEPROM
   * `search` - search devices on 1-wire bus

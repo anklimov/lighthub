@@ -26,7 +26,7 @@
 
 #endif
 
-#ifdef MDNS_ENABLE
+#if defined(MDNS_ENABLE) || defined(OTA_ENABLE)
     #ifndef OTA_PORT
     #define OTA_PORT  65280
     #endif

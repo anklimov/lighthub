@@ -15,6 +15,7 @@
 
 #ifdef SYSLOG_ENABLE
 #include <Syslog.h>
+void resetSyslogBuffer();
 #endif
 
 extern uint8_t serialDebugLevel;

@@ -6,7 +6,12 @@
 
 #include <Stream.h>
 #include <Arduino.h>
-#include "seekablestream.h"
+#ifdef OTA_ENABLE
+// Use the very same stream interface as the ArduinoOTA file handler.
+#include <seekablestream.h>
+#else
+#include "seekablestream_noota.h"
+#endif
 //#include "config.h"
 
 #if defined(FS_STORAGE)
@@ -18,6 +23,9 @@
 
 #define FN_CONFIG_JSON 1
 #define FN_CONFIG_BIN  2
+
+// Maximum JSON payload, excluding the system area and EEPROM terminator.
+unsigned int configCapacity();
 
 
 #if defined(FS_STORAGE)
@@ -34,6 +42,8 @@ public:
                 filename = "";
             };   
    virtual int open(String _filename, char mode) override;
+   bool openConfig(char mode) { return open("/config.json", mode); }
+   unsigned int position() { return fs.position(); }
    virtual int available() override;             
    virtual int read() override;  
    virtual int peek() override;  
@@ -59,6 +69,8 @@ public:
     flashStream():seekableStream(MAX_STREAM_SIZE),pos(0),startPos(0),openmode('\0'){};
     void setSize(unsigned int _size);
     int open(short fileNum, char mode='\0') ; 
+    bool openConfig(char mode) { return open(FN_CONFIG_JSON, mode); }
+    unsigned int position() const { return pos; }
     virtual int open(String _filename, char mode='\0') override;
     virtual unsigned int seek(unsigned int _pos = 0); 
     virtual int available() override;    
@@ -73,9 +85,7 @@ public:
     using Print::write;//(const uint8_t *buffer, size_t size);         
     //#endif    
 
-    #if defined(ESP8266) || defined(ESP32)      
-    virtual void putEOF() override ;          
-    #endif        
+    void putEOF() override;
 
     virtual void close() override;  
 };

@@ -22,6 +22,8 @@ e-mail    anklimov@gmail.com
 
 #include "flashstream.h"
 #include "config.h"
+#include "provisioning.h"
+#include "controllerinfo.h"
 
 #if defined(TIMER_INT)
 #include "TimerInterrupt_Generic.h"
@@ -103,7 +105,6 @@ StatusLED statusLED(ledRED);
 
 lan_status lanStatus = INITIAL_STATE;
 
-const char configserver[] PROGMEM = CONFIG_SERVER;
 const char verval_P[] PROGMEM = QUOTE(PIO_SRC_REV);
 
 #ifdef CRYPT
@@ -133,6 +134,16 @@ char *deviceName = NULL;
 
 #ifdef SYSLOG_ENABLE
 volatile bool syslogInitialized = false;
+static uint32_t syslogRetry = 0;
+
+static void stopSyslog() {
+    syslogRetry = 0;
+    if (syslogInitialized) {
+        syslogInitialized = false;
+        udpSyslogClient.stop();
+    }
+    resetSyslogBuffer();
+}
 #endif
 
 #ifdef WIFI_ENABLE
@@ -160,6 +171,8 @@ volatile bool initializedListeners = false;
 volatile uint8_t DHCP_failures = 0;
 volatile int8_t ethernetIdleCount =0;
 volatile int8_t configLocked = 0;
+
+static bool infoPending = false;
 
 #if defined (_modbus)
 ModbusMaster node;
@@ -213,9 +226,10 @@ pollingItem = NULL;
 debugSerial<<F("Stopped")<<endl;
 delay(100);
 #ifdef SYSLOG_ENABLE
-syslogInitialized=false; //Garbage in memory
+stopSyslog();
 #endif
 configLoaded=false;
+sysConf.setETAG("");
 debugSerial<<F("Deleting conf. RAM was:")<<freeRam();
     aJson.deleteItem(root);
     root   = NULL;
@@ -246,6 +260,7 @@ debugSerial<<F("Deleting conf. RAM was:")<<freeRam();
 bool isNotRetainingStatus() {
   return (lanStatus != RETAINING_COLLECTING);
 }
+
 // Custom HTTP request handler
 // Return values: 
 // 1 - work completed. Dont need to respond, just close socket
@@ -261,6 +276,26 @@ uint16_t httpHandler(Client& client, String request, uint8_t method, long conten
   #ifdef OTA_ENABLE  
     //String response = "";
     debugSerial<<method<<F(" ")<<request<<endl;
+    if (method == HTTP_GET && request == F("/api/v1/info")) {
+        if (!authorized) return 401;
+        ArduinoOTA.sendHttpResponse(client, 200 | HTTP_TEXT_JSON, false);
+        client.println(F("Cache-Control: no-store\r\n"));
+        writeControllerInfo(client);
+        return 1;
+    }
+    if (method != HTTP_OPTIONS && (request == F("/config.json") ||
+                                   request.startsWith(F("/config.json?")))) {
+        if (!authorized) return 401;
+        if (method == HTTP_POST) {
+            infoPending = true;
+            return sysConf.pushConfig(client, contentLength);
+        }
+        // Only GET may reach ArduinoOTA: it opens PUT in truncate mode.
+        return method == HTTP_GET ? 0 : 400;
+    }
+    if (method != HTTP_OPTIONS && (request == F("/config.bin") ||
+                                   request.startsWith(F("/config.bin?"))) && !authorized)
+        return 401;
     if (method == HTTP_GET && request == (F("/"))) 
         {
           
@@ -352,26 +387,31 @@ uint16_t httpHandler(Client& client, String request, uint8_t method, long conten
         {
         int result = 400;    
         if (!authorized) return 401;    
-        request.remove(0,9);      
-        String body=client.readStringUntil('\n');  
+        request.remove(0,9);
+        if (request == F("get")) {
+            // Read only the declared argument; no newline or timeout required.
+            char address[MAXFLASHSTR + 2];
+            if (contentLength >= (long)sizeof(address)) return 400;
+            size_t n = contentLength > 0 ? (size_t)contentLength : 0;
+            if (n && (client.readBytes(address, n) != n || memchr(address, 0, n))) return 400;
+            if (n && address[n-1] == '\n') --n;
+            if (n && address[n-1] == '\r') --n;
+            address[n] = 0;
+            char *args[] = {nullptr, address};
+            return cmdFunctionGet(n ? 2 : 1, args);
+        }
+        String body = contentLength == 0 ? String() : client.readStringUntil('\n');
+        if (body.endsWith(F("\r"))) body.remove(body.length()-1);
         
         request+=" ";
         request+=body;
 
-        debugSerial<<F("Cmd: ")<<request<<endl;
         if (request.equalsIgnoreCase(F("reboot "))) ArduinoOTA.sendHttpResponse(client,200);  
         const char* res=request.c_str();
         result =  cmd_parse((char*) res);   
         if (! result) return 404;
         return result;      
         } 
-    else if (method == HTTP_POST && request.startsWith(F("/config.json"))) 
-        {
-        sysConf.setLoadHTTPConfig(false);
-        infoSerial<<(F("Config changed locally, portal disabled"))<<endl;
-        sysConf.setETAG("");
-        return 0;    
-        }
 #endif     
     return 0;  //Unknown
 }
@@ -392,6 +432,9 @@ int intopic;
 #if not defined (NOIP)
 void mqttCallback(char *topic, byte *payload, unsigned int length) 
 {
+    // The device subscribes to its own prefix. Ignore metadata echoes.
+    const char *suffix = strrchr(topic, '/');
+    if (suffix && (!strcmp_P(suffix + 1, info_P) || !strcmp_P(suffix + 1, ip_P))) return;
     if (!payload || !length) {debugSerial<<F("\n")<<F("Empty: [")<<topic<<F("]")<<endl;return;}
     payload[length] = 0;
 
@@ -562,7 +605,6 @@ void printMACAddress() {
                         errorSerial<<F("DEFAULT password for OTA API. Use otapwd command to set")<<endl;
                         }
 
-            debugSerial<<passwordBuf<<endl;            
             ArduinoOTA.begin(Ethernet.localIP(), QUOTE(DEFAULT_OTA_USERNAME), passwordBuf, InternalStorage, sysConfStream);
             ArduinoOTA.setCustomHandler(httpHandler);
             infoSerial<<F("OTA initialized\n");
@@ -575,7 +617,7 @@ void setupOTA(void) {};
 void setupSyslog()
 {
   #ifdef SYSLOG_ENABLE
-   int syslogPort = 514;
+   uint16_t syslogPort = 514;
    short n = 0;
    aJsonObject *udpSyslogArr = NULL;
 
@@ -583,19 +625,24 @@ void setupSyslog()
    if (lanStatus<HAVE_IP_ADDRESS) return;
    if (!root) return;
 
-//    udpSyslogClient.begin(SYSLOG_LOCAL_SOCKET);
-
+        syslogRetry = 0;
         udpSyslogArr = aJson.getObjectItem(root, "syslog");
         if (udpSyslogArr && (n = aJson.getArraySize(udpSyslogArr))) {
         char *syslogServer = getStringFromJson(udpSyslogArr, 0);
          
         if (n>1) syslogPort = aJson.getArrayItem(udpSyslogArr, 1)->valueint;
+        if (!syslogServer || !*syslogServer || !syslogPort) return;
 
         _inet_ntoa_r(Ethernet.localIP(),syslogDeviceHostname,sizeof(syslogDeviceHostname));
         infoSerial<<F("Syslog params:")<<syslogServer<<":"<<syslogPort<<":"<<syslogDeviceHostname<<endl;
 
-        udpSyslogClient.begin(SYSLOG_LOCAL_SOCKET);
-        udpSyslog.server(syslogServer, syslogPort);
+        if (!udpSyslogClient.begin(SYSLOG_LOCAL_SOCKET)) {
+            syslogRetry = millisNZ();
+            return;
+        }
+        IPAddress destination;
+        if (destination.fromString(syslogServer)) udpSyslog.server(destination, syslogPort);
+        else udpSyslog.server(syslogServer, syslogPort);
         udpSyslog.deviceHostname(syslogDeviceHostname);
 
         if (mqttArr) deviceName = getStringFromJson(mqttArr, 0);
@@ -603,6 +650,7 @@ void setupSyslog()
             else udpSyslog.appName(lighthub);
         udpSyslog.defaultPriority(LOG_KERN);
         syslogInitialized=true;
+        infoPending = true;
 
         infoSerial<<F("UDP Syslog initialized.\n");
       }
@@ -612,6 +660,10 @@ void setupSyslog()
 #if not defined (NOIP)
 lan_status lanLoop() {
 
+    #ifdef SYSLOG_ENABLE
+    if (syslogRetry && !configLocked && lanStatus >= LIBS_INITIALIZED &&
+        isTimeOver(syslogRetry, millis(), 10000UL)) setupSyslog();
+    #endif
     #ifdef NOETHER
     lanStatus=DO_NOTHING;//-14;
     #endif
@@ -665,9 +717,9 @@ lan_status lanLoop() {
         break;
 
         case HAVE_IP_ADDRESS:
+        setupSyslog();
         if (!initializedListeners)
         {
-                setupSyslog();
                 debugSerial<<F("Setup OTA")<<endl;
                 setupOTA();
                 #ifdef _artnet
@@ -759,9 +811,16 @@ lan_status lanLoop() {
         case OPERATION:
             statusLED.set(ledGREEN|((configLoaded)?ledBLINK:0));
             if (!mqttClient.connected()) lanStatus = IP_READY_CONFIG_LOADED_CONNECTING_TO_BROKER;//2;
+            else if (infoPending) {
+                infoPending = false;
+                if (!publishControllerInfo(mqttClient)) ethClient.stop();
+            }
             break;
 
         case DO_REINIT: // Pause and re-init LAN
+             #ifdef SYSLOG_ENABLE
+             stopSyslog();
+             #endif
              //if (mqttClient.connected()) mqttClient.disconnect();  // Hmm hungs then cable disconnected
              // problem here - if no sockets - DHCP will failed. finally (())
              timerLanCheckTime = millis();// + 5000;
@@ -891,6 +950,7 @@ lan_status lanLoop() {
                     break;
 
                 case DHCP_CHECK_RENEW_OK:
+                    infoPending = true;
                     infoSerial<<F("Renewed success. IP address:");
                     printIPAddress(Ethernet.localIP());
                     infoSerial<<endl;
@@ -904,6 +964,7 @@ lan_status lanLoop() {
                     break;
 
                 case DHCP_CHECK_REBIND_OK:
+                    infoPending = true;
                     infoSerial<<F("Rebind success. IP address:");
                     printIPAddress(Ethernet.localIP());
                     infoSerial<<endl;
@@ -941,6 +1002,8 @@ void onMQTTConnect(){
   strncpy_P(buf, nameval_P, sizeof(buf)-1);
   strncat_P(buf,(verval_P),sizeof(buf)-1);
   mqttClient.publish(topic,buf,true);
+  // Publish in OPERATION, outside callbacks and after the retained phase.
+  infoPending = true;
 
   //strncpy_P(topic, outprefix, sizeof(topic));
   setTopic(topic,sizeof(topic),T_DEV);
@@ -1375,11 +1438,11 @@ int cmdFunctionHelp(int arg_cnt, char **args)
                           "'mac de:ad:be:ef:fe:00' set and store MAC-address in EEPROM\n"
                           "'ip [ip[,dns[,gw[,subnet]]]]' - set static IP\n"
                           "'save' - save current config in NVRAM; ON|OFF - enable/disable autosave\n"
-                          "'get' [config addr]' - get config from pre-configured URL and store addr, ON|OFF - enable/disable download on startup\n"
+                          "'get' [host[:port][/base]] - set portal and fetch (default 80/cnf), ON|OFF - download on startup\n"
                           "'load' - load config from NVRAM\n"
                           "'pwd' - define and store MQTT password\n"
                           "'otapwd' - define and store HTTP API password\n"
-                          "'log [serial_loglevel] [udp_loglevel]' - define log level (0..7)\n"
+                          "'log [serial_loglevel] [udp_loglevel]' - define log level (0..9)\n"
                           "'kill' - test watchdog\n"
                           "'clear' - clear EEPROM\n"
                           
@@ -1501,7 +1564,7 @@ setupSyslog();
     pollingItem=NULL;
     if (items) {
         aJsonObject * item = items->child;
-        while (items && item)
+        while (item) {
             if (item->type == aJson_Array && aJson.getArraySize(item)>1) {
                 Item it(item);
                 if (it.isValid() && !it.Setup()) {
@@ -1539,9 +1602,10 @@ setupSyslog();
                             break;
                     } //switch
                 } //isValid
-                yield();
-                item = item->next;
             }  //if
+            yield();
+            item = item->next;
+        }
         pollingItem = items->child;
     }
     debugSerial<<endl;
@@ -1613,43 +1677,52 @@ lanStatus=DO_READ_RE_CONFIG;
 int loadConfigFromEEPROM()
 {
     if (configLocked) return -1;
+    infoSerial<<F("Loading Config from EEPROM")<<endl;
+    sysConf.parseOffset = 0;
+    flashstr storedTag;
+    if (!sysConf.readETAG(storedTag)) {
+        sysConf.stored = StoredConfig::Invalid;
+        return 0;
+    }
+    // Stopping a channel can run Modbus idle callbacks, including HTTP
+    // polling. Keep the parser cursor independent of OTA and LHC3 reads.
+    flashStream source;
+    if (!source.openConfig('r')) {
+        sysConf.stored = StoredConfig::Unknown;
+#ifdef FS_STORAGE
+        if (!SPIFFS.exists("/config.json")) sysConf.stored = StoredConfig::Absent;
+#endif
+        return 0;
+    }
     configLocked++;
 
-    infoSerial<<F("Loading Config from EEPROM")<<endl;
-    #if defined(FS_STORAGE)
-    sysConfStream.open("/config.json",'r');
-    #else
-    sysConfStream.open(FN_CONFIG_JSON,'r');
-    #endif
-
-    if (sysConfStream.peek() == '{') {
+    if (source.peek() == '{') {
         debugSerial<<F("JSON detected")<<endl;
         if (root) cleanConf(1);  
 
-        aJsonStream as = aJsonStream(&sysConfStream);
+        aJsonStream as(&source);
         root = aJson.parse(&as);
-        sysConfStream.close();
+        if (!root) sysConf.parseOffset = source.position();
+        source.close();
         if (!root) {
             errorSerial<<F("load failed")<<endl;
-            sysConf.setETAG("");
-        //    sysConfStream.close();
+            sysConf.stored = StoredConfig::Invalid;
             configLocked--;
             return 0;
         }
         infoSerial<<F("Loaded from EEPROM")<<endl;    
  //       debugSerial.print(aJson.print(root));
         configLocked--;
-        applyConfig();
-        sysConf.loadETAG();
-        //ethClient.stop(); //Refresh MQTT connect to get retained info
+        if (!applyConfig()) {
+            sysConf.stored = StoredConfig::Invalid;
+            return 0;
+        }
+        sysConf.stored = StoredConfig::Present;
+        sysConf.setETAG(storedTag);
         return 1;
-    } else if (sysConfStream.available())
-          {
-           sysConfStream.putEOF(); //truncate garbage        
-           sysConf.setETAG("");
-           sysConf.saveETAG();
-           }
-    sysConfStream.close();   
+    }
+    sysConf.stored = source.available() ? StoredConfig::Invalid : StoredConfig::Absent;
+    source.close();
     infoSerial<<F("No stored config")<<endl;
     configLocked--;
     return 0;
@@ -1661,46 +1734,41 @@ int cmdFunctionSave(int arg_cnt, char **args)
 { 
 if (arg_cnt>1)
 {
-    if (!strcasecmp_P(args[1],ON_P)) sysConf.setSaveSuccedConfig(true);
-    if (!strcasecmp_P(args[1],OFF_P)) sysConf.setSaveSuccedConfig(false);
+    if (arg_cnt != 2) return 400;
+    const bool enable = !strcasecmp_P(args[1],ON_P);
+    if (!enable && strcasecmp_P(args[1],OFF_P)) return 400;
+    if (!sysConf.setSaveSuccedConfig(enable)) return 500;
+    infoPending = true;
     infoSerial<<F("Config autosave:")<<sysConf.getSaveSuccedConfig()<<endl;
     return 200;
 }
-    #if defined(FS_STORAGE)
-    sysConfStream.open("/config.json",'w');
-    #else
-    sysConfStream.open(FN_CONFIG_JSON,'w');
-    #endif
+    if (!root) return 500;
+    infoPending = true;
+    if (!sysConf.beginConfigWrite()) return 500;
     
     aJsonStream jsonEEPROMStream = aJsonStream(&sysConfStream);
     infoSerial<<F("Saving config to EEPROM..");
-    aJson.print(root, &jsonEEPROMStream);
-    sysConfStream.close();
+    const bool complete = aJson.print(root, &jsonEEPROMStream) != EOF;
+    if (!sysConf.finishConfigWrite(sysConf.activeETAG(), complete)) return 500;
     infoSerial<<F("Saved to EEPROM")<<endl;
-//#endif
-sysConf.saveETAG();
 return 200;
 }
 
 
 int cmdFunctionLoglevel(int arg_cnt, char **args)
 {
-int res = 400;    
-if (arg_cnt>1)
-        {
-        serialDebugLevel=atoi(args[1]);
-        sysConf.setSerialDebuglevel(serialDebugLevel);
-        res = 200;
-        }
-
-if (arg_cnt>2)
-        {
-        udpDebugLevel=atoi(args[2]);
-        sysConf.setUdpDebuglevel(udpDebugLevel);
-        res = 200;
-        }
-infoSerial<<F("Serial debug level:")<<serialDebugLevel<<F("\nSyslog debug level:")<<udpDebugLevel<<endl;
-return res;
+    if (arg_cnt < 2 || arg_cnt > 3) return 400;
+    for (int i = 1; i < arg_cnt; ++i)
+        if (!args[i] || args[i][0] < '0' || args[i][0] > '9' || args[i][1]) return 400;
+    systemConfigFlags flags = sysConf.getConfigFlags();
+    flags.serialDebugLevel = args[1][0] - '0';
+    if (arg_cnt == 3) flags.udpDebugLevel = args[2][0] - '0';
+    if (!sysConf.setConfigFlags(flags)) return 500;
+    serialDebugLevel = flags.serialDebugLevel;
+    if (arg_cnt == 3) udpDebugLevel = flags.udpDebugLevel;
+    infoPending = true;
+    infoSerial<<F("Serial debug level:")<<serialDebugLevel<<F("\nSyslog debug level:")<<udpDebugLevel<<endl;
+    return 200;
 }
 
 #if not defined (NOIP)
@@ -1769,16 +1837,27 @@ int cmdFunctionOTAPwd(int arg_cnt, char **args)
 
 
 
+static bool forcePortalFetch = false;
+
 int cmdFunctionGet(int arg_cnt, char **args) {
 
 if (arg_cnt>1)
 {
-    if (!strcasecmp_P(args[1],ON_P)) {sysConf.setLoadHTTPConfig(true); return 200;};
-    if (!strcasecmp_P(args[1],OFF_P)) {sysConf.setLoadHTTPConfig(false); return 200;};
-    
-    infoSerial<<F("Loading HTTP config on startup:")<<sysConf.getLoadHTTPConfig()<<endl;
-
-    sysConf.setServer(args[1]);
+    if (arg_cnt != 2) return 400;
+    infoPending = true;
+    if (!strcasecmp_P(args[1],ON_P)) return sysConf.setLoadHTTPConfig(true) ? 200 : 500;
+    if (!strcasecmp_P(args[1],OFF_P)) return sysConf.setLoadHTTPConfig(false) ? 200 : 500;
+    if (!provisioning::serverPort(args[1])) return 400;
+#ifdef DEVICE_NAME
+    // Reject a base that cannot fit the build-specific filename before persisting it.
+    flashstr address;
+    strcpy(address, args[1]);
+    provisioning::ConfigURI uri;
+    if (!provisioning::makeURI(uri, provisioning::splitBase(address), sysConf.mac, QUOTE(DEVICE_NAME)))
+        return 400;
+#endif
+    if (!sysConf.setServer(args[1]) || !sysConf.setLoadHTTPConfig(true)) return 500;
+    forcePortalFetch = true;
     infoSerial<<args[1]<<F(" Saved")<<endl;
 }
 
@@ -1823,6 +1902,7 @@ int cmdFunctionSetMac(int arg_cnt, char **args) {
         return 400;
     }
     sysConf.setMAC(mac);
+    infoPending = true;
     printMACAddress();
     
     #ifdef CANDRV
@@ -1836,15 +1916,13 @@ int cmdFunctionClearEEPROM(int arg_cnt, char **args){
    #ifdef FS_STORAGE
    if (SPIFFS.format()) infoSerial<<F("FS Formatted\n");
    #endif
-   if (sysConf.clear()) infoSerial<<F("EEPROM cleared\n");
-       #if defined(FS_STORAGE)
-
-    sysConfStream.open("/config.json",'r');
-    #else
-    sysConfStream.open(FN_CONFIG_JSON,'r');
-    #endif
-    sysConfStream.putEOF();
+    sysConf.stored = StoredConfig::Unknown;
+    infoPending = true;
+    if (!sysConf.clear() || !sysConfStream.openConfig('w')) return 500;
+    sysConfStream.clearWriteError();
     sysConfStream.close();
+    if (sysConfStream.getWriteError()) return 500;
+    sysConf.stored = StoredConfig::Absent;
    return 200;
 }
 
@@ -1860,64 +1938,79 @@ int cmdFunctionPwd(int arg_cnt, char **args)
 
 void printBool(bool arg) { (arg) ? infoSerial<<F("+") : infoSerial<<F("-"); }
 
-const char * headerKeys[]={"ETag"};
-
-void headerHandlerProc(String header)
-{
-    debugSerial<<header<<endl;
-    //ETag: W/"51e-17bffcd0547"
-  if (header.startsWith(F("ETag: ")))
-        {
-            sysConf.setETAG(header);
-        }
-} 
-
 #if not defined(NOIP)
+
+#if defined(ARDUINO_ARCH_AVR)
+static flashstr receivedTag; // AVR HTTPClient uses a plain callback
+static void headerHandlerProc(String header) {
+    if (!strncasecmp_P(header.c_str(), PSTR("ETag:"), 5))
+        provisioning::parseTag(header.c_str() + 5, receivedTag);
+}
+#endif
+
+static int applyPortalConfig(const char *tag) {
+    if (root && root->type != aJson_Object) {
+        aJson.deleteItem(root);
+        root = NULL;
+    }
+    if (!root || !applyConfig()) {
+        sysConf.setETAG("");
+        errorSerial<<F("Config load failed")<<endl;
+        return 0;
+    }
+    sysConf.setETAG(tag);
+    forcePortalFetch = false;
+    if (sysConf.getSaveSuccedConfig() && cmdFunctionSave(0, NULL) != 200)
+        errorSerial<<F("Config not saved")<<endl;
+    return 200;
+}
 
 int loadConfigFromHttp()
 {
     //macAddress * mac = sysConf.getMAC();
     int responseStatusCode = 0;
-    char URI[64];
-    char configServer[32]="";
-if (!sysConf.getServer(configServer,sizeof(configServer)))
-        {
-        strncpy_P(configServer,configserver,sizeof(configServer));
-        infoSerial<<F(" Default config server used: ")<<configServer<<endl;
-      }
-#ifndef DEVICE_NAME
-    snprintf(URI, sizeof(URI), "/cnf/%02x-%02x-%02x-%02x-%02x-%02x.config.json", sysConf.mac[0], sysConf.mac[1], sysConf.mac[2], sysConf.mac[3], sysConf.mac[4],
-             sysConf.mac[5]);
+    provisioning::ConfigURI URI;
+    flashstr configServer;
+    const uint16_t port = sysConf.readPortal(configServer);
+    if (!port) return -1;
+    const char *base = provisioning::splitBase(configServer);
+#ifdef DEVICE_NAME
+    if (!provisioning::makeURI(URI, base, sysConf.mac, QUOTE(DEVICE_NAME))) return -1;
 #else
-#ifndef FLASH_64KB
-    snprintf(URI, sizeof(URI), "/cnf/%s_config.json",QUOTE(DEVICE_NAME));
-#else
-    strncpy(URI, "/cnf/", sizeof(URI));
-    strncat(URI, QUOTE(DEVICE_NAME), sizeof(URI));
-    strncat(URI, "_config.json", sizeof(URI));
-#endif
+    if (!provisioning::makeURI(URI, base, sysConf.mac)) return -1;
 #endif
     infoSerial<<F("Config URI: http://")<<configServer<<URI<<endl;
+    char *colon = strchr(configServer, ':');
+    if (colon) *colon = 0;
+    char conditional[MAXFLASHSTR+2] = "";
+    if (!forcePortalFetch && configLoaded && sysConf.activeETAG()[0]) {
+        conditional[0] = '"';
+        strcpy(conditional+1, sysConf.activeETAG());
+        strcat(conditional, "\"");
+    }
+#if defined(ARDUINO_ARCH_AVR)
+    receivedTag[0] = 0;
+#else
+    flashstr receivedTag = "";
+#endif
 
 #if defined(ARDUINO_ARCH_AVR)
     FILE *configStream;
     //wdt_dis();
     //if (freeRam()<512) cleanConf();
 
-    HTTPClient hclient(configServer, 80);
-   
-    String ETAG = sysConf.getETAG();
+    HTTPClient hclient(configServer, port);
 
     http_client_parameter get_header[] = {
     {"If-None-Match",NULL},{NULL,NULL}
     };
-    get_header[0].value = ETAG.c_str();
+    get_header[0].value = conditional;
     
 
     debugSerial<<F("free ")<<freeRam()<<endl;delay(100);
     hclient.setHeaderHandler(headerHandlerProc);
     // FILE is the return STREAM type of the HTTPClient
-    configStream = hclient.getURI(URI,NULL,get_header);
+    configStream = hclient.getURI(URI,NULL,conditional[0] ? get_header : NULL);
     responseStatusCode = hclient.getLastReturnCode();
     debugSerial<<F("http retcode ")<<responseStatusCode<<endl;delay(100);
     //wdt_en();
@@ -1927,7 +2020,6 @@ if (!sysConf.getServer(configServer,sizeof(configServer)))
 
             infoSerial<<F("got Config\n"); delay(500);
             aJsonFileStream as = aJsonFileStream(configStream);
-            noInterrupts();
         if (!cleanConf(0))
         {
             errorSerial<<F("Get aborted")<<endl;
@@ -1935,21 +2027,9 @@ if (!sysConf.getServer(configServer,sizeof(configServer)))
             return 500;
         }
             root = aJson.parse(&as);
-            interrupts();
             hclient.closeStream(configStream);  // this is very important -- be sure to close the STREAM
 
-            if (!root) 
-                {
-                sysConf.setETAG("");    
-                errorSerial<<F("Config parsing failed\n");
-                return 0;
-                } 
-            else {
-            applyConfig();
-            if (configLoaded && sysConf.getSaveSuccedConfig()) cmdFunctionSave(0,NULL);
-            infoSerial<<F("Done.\n");
-            return 200; 
-            }
+            return applyPortalConfig(receivedTag);
 
         } 
         else if (responseStatusCode == 304) 
@@ -1978,7 +2058,7 @@ if (!sysConf.getServer(configServer,sizeof(configServer)))
     EthernetClient configEthClient;
     #endif
     //String response;
-    HttpClient htclient = HttpClient(configEthClient, configServer, 80);
+    HttpClient htclient = HttpClient(configEthClient, configServer, port);
     //htclient.stop(); //_socket =MAX
     htclient.setHttpResponseTimeout(4000);
     wdt_res();
@@ -1986,7 +2066,7 @@ if (!sysConf.getServer(configServer,sizeof(configServer)))
     debugSerial<<F("Before request: Free:")<<freeRam()<<endl;
     htclient.beginRequest();
     responseStatusCode = htclient.get(URI);
-    htclient.sendHeader("If-None-Match",sysConf.getETAG());
+    if (conditional[0]) htclient.sendHeader("If-None-Match",conditional);
     htclient.endRequest();
 
     if (responseStatusCode == HTTP_SUCCESS)
@@ -1995,7 +2075,8 @@ if (!sysConf.getServer(configServer,sizeof(configServer)))
     responseStatusCode = htclient.responseStatusCode();
     
     while (htclient.headerAvailable()) 
-                    if (htclient.readHeaderName().equalsIgnoreCase("ETAG")) sysConf.setETAG(htclient.readHeaderValue());
+        if (htclient.readHeaderName().equalsIgnoreCase("ETAG"))
+            provisioning::parseTag(htclient.readHeaderValue().c_str(), receivedTag);
    
     //response = htclient.responseBody();
    
@@ -2017,19 +2098,7 @@ if (!sysConf.getServer(configServer,sizeof(configServer)))
         //root = aJson.parse((char *) response.c_str());
         root = aJson.parse(&socketStream);
         htclient.stop();
-        if (!root) {
-                    errorSerial<<F("Config parsing failed\n");
-                    sysConf.setETAG("");
-                    return 0;
-                    } 
-        else {
-            debugSerial<<F("Parsed. Free:")<<freeRam()<<endl;
-            //debugSerial<<response;
-            applyConfig();
-            infoSerial<<F("Done.\n");
-            if (configLoaded && sysConf.getSaveSuccedConfig()) cmdFunctionSave(0,NULL);
-            return 200;
-        }
+        return applyPortalConfig(receivedTag);
       } 
         else if (responseStatusCode == 304) 
       {
@@ -2059,17 +2128,9 @@ if (!sysConf.getServer(configServer,sizeof(configServer)))
 
     HTTPClient httpClient;
 
-    String fullURI = "http://";
-    fullURI+=configServer;
-    fullURI+=URI;
-    
-    #if defined(ARDUINO_ARCH_ESP8266) 
-    
-    httpClient.begin(configEthClient,fullURI);
-    #else
-    httpClient.begin(fullURI);
-    #endif
-    httpClient.addHeader("If-None-Match",sysConf.getETAG());
+    const char *headerKeys[] = {"ETag"};
+    if (!httpClient.begin(configEthClient, configServer, port, URI)) return -1;
+    if (conditional[0]) httpClient.addHeader("If-None-Match", conditional);
     httpClient.collectHeaders(headerKeys,1);
     responseStatusCode = httpClient.GET();
 
@@ -2081,7 +2142,7 @@ if (!sysConf.getServer(configServer,sizeof(configServer)))
             if (stream)
             {
             aJsonStream socketStream = aJsonStream(stream);
-            sysConf.setETAG(httpClient.header("ETag"));
+            provisioning::parseTag(httpClient.header("ETag").c_str(), receivedTag);
             //String response = httpClient.getString();
             //debugSerial<<response;
         if (!cleanConf(0))
@@ -2099,16 +2160,7 @@ if (!sysConf.getServer(configServer,sizeof(configServer)))
                         httpClient.end();
                         return -1;
                     }
-            if (!root) {
-                sysConf.setETAG("");
-                errorSerial<<F("Config parsing failed\n");
-                return 0;
-            } else {
-                applyConfig();
-                if (configLoaded && sysConf.getSaveSuccedConfig()) cmdFunctionSave(0,NULL);
-                infoSerial<<F("Done.\n");   
-                return 200;             
-            }
+            return applyPortalConfig(receivedTag);
         } 
         else if (responseStatusCode == HTTP_CODE_NOT_MODIFIED) 
         {
@@ -2538,211 +2590,7 @@ infoSerial<<F("\nConfig server:")<<F(CONFIG_SERVER);
 infoSerial<<F("\nFirmware MAC Address " QUOTE(CUSTOM_FIRMWARE_MAC));
 #endif
 
-#ifdef CONTROLLINO
-    infoSerial<<F("\n(+)CONTROLLINO");
-#endif
-#ifndef WATCH_DOG_TICKER_DISABLE
-    infoSerial<<F("\n(+)WATCHDOG");
-#else
-    infoSerial<<F("\n(-)WATCHDOG");
-#endif
-#ifdef DISABLE_FREERAM_PRINT
-    infoSerial<<F("\n(-)FreeRam printing");
-#else
-    infoSerial<<F("\n(+)FreeRam printing");
-#endif
-
-#ifdef WIFI_ENABLE
-    infoSerial<<F("\n(+)WiFi");
-#elif Wiz5500
-    infoSerial<<F("\n(+)WizNet5500");
-#elif Wiz5100
-    infoSerial<<F("\n(+)Wiznet5100");
-#else
-    infoSerial<<F("\n(+)Wiznet5x00");
-#endif
-
-#ifndef DMX_DISABLE
-    infoSerial<<F("\n(+)DMX");
-    #ifdef FASTLED
-        infoSerial<<F("\n(+)FASTLED");
-    #else
-        infoSerial<<F("\n(+)ADAFRUIT LED");
-    #endif
-#else
-    infoSerial<<F("\n(-)DMX");
-#endif
-
-#ifdef _modbus
-    infoSerial<<F("\n(+)MODBUS " QUOTE(MODBUS_SERIAL_PARAM) " at " QUOTE(modbusSerial) " speed:"  QUOTE(MODBUS_SERIAL_BAUD));
-#else
-    infoSerial<<F("\n(-)MODBUS");
-#endif
-
-#ifdef IPMODBUS
-    infoSerial<<F("\n(+)IPMODBUS ");// QUOTE(MODBUS_TCP_PARAM) " at " QUOTE(modbusSerial) " speed:"  QUOTE(MODBUS_TCP_BAUD));
-#else
-    infoSerial<<F("\n(-)IPMODBUS");
-#endif
-
-#ifndef OWIRE_DISABLE
-    infoSerial<<F("\n(+)OWIRE");
-        #ifdef USE_1W_PIN
-        infoSerial<<F("\n(-)DS2482-100 USE_1W_PIN=")<<QUOTE(USE_1W_PIN);
-        #else
-        infoSerial<<F("\n(+)DS2482-100");
-        #endif
-#else
-    infoSerial<<F("\n(-)OWIRE");
-#endif
-#ifndef DHT_DISABLE
-    infoSerial<<F("\n(+)DHT");
-#else
-    infoSerial<<F("\n(-)DHT");
-#endif
-
-#ifndef COUNTER_DISABLE
-    infoSerial<<F("\n(+)COUNTER");
-#else
-    infoSerial<<F("\n(-)COUNTER");
-#endif
-
-#ifdef SD_CARD_INSERTED
-    infoSerial<<F("\n(+)SDCARD");
-#endif
-
-#ifdef RESET_PIN
-    infoSerial<<F("\n(+)HARDRESET on pin=")<<QUOTE(RESET_PIN);
-#else
-    infoSerial<<F("\n(-)HARDRESET, using soft");
-#endif
-
-#ifdef RESTART_LAN_ON_MQTT_ERRORS
-    infoSerial<<F("\n(+)RESTART_LAN_ON_MQTT_ERRORS");
-#else
-    infoSerial<<F("\n(-)RESTART_LAN_ON_MQTT_ERRORS");
-#endif
-
-
-#ifndef CSSHDC_DISABLE
-    infoSerial<<F("\n(+)CCS811 & HDC1080");
-#else
-    infoSerial<<F("\n(-)CCS811 & HDC1080");
-#endif
-#ifndef AC_DISABLE
-    infoSerial<<F("\n(+)AC HAIER on " QUOTE(AC_Serial));
-#else
-    infoSerial<<F("\n(-)AC HAIER");
-#endif
-#ifndef MOTOR_DISABLE
-    infoSerial<<F("\n(+)MOTOR CTR");
-#else
-    infoSerial<<F("\n(-)MOTOR CTR");
-#endif
-#ifndef SPILED_DISABLE
-    infoSerial<<F("\n(+)SPI LED");
-#else
-    infoSerial<<F("\n(-)SPI LED");
-#endif
-
-#ifdef OTA_ENABLE
-    infoSerial<<F("\n(+)OTA");
-#else
-    infoSerial<<F("\n(-)OTA");
-#endif
-
-#ifdef ARTNET_ENABLE
-infoSerial<<F("\n(+)ARTNET");
-#else
-infoSerial<<F("\n(-)ARTNET");
-#endif
-
-#ifdef MCP23017
-infoSerial<<F("\n(+)MCP23017");
-#else
-infoSerial<<F("\n(-)MCP23017");
-#endif
-
-#ifndef PID_DISABLE
-infoSerial<<F("\n(+)PID");
-#else
-infoSerial<<F("\n(-)PID");
-#endif
-
-#ifdef SYSLOG_ENABLE
-infoSerial<<F("\n(+)SYSLOG");
-#else
-infoSerial<<F("\n(-)SYSLOG");
-#endif
-
-#ifdef UARTBRIDGE_ENABLE
-infoSerial<<F("\n(+)UARTBRIDGE " QUOTE(MODULE_UATRBRIDGE_UARTA) "<=>" QUOTE(MODULE_UATRBRIDGE_UARTB));
-#else
-infoSerial<<F("\n(-)UARTBRIDGE");
-#endif
-
-#ifdef MDNS_ENABLE
-infoSerial<<F("\n(+)MDNS");
-#else
-infoSerial<<F("\n(-)MDNS");
-#endif
-
-#ifndef RELAY_DISABLE
-infoSerial<<F("\n(+)PWM_RELAY");
-#else
-infoSerial<<F("\n(-)PWM_RELAY");
-#endif
-
-#ifndef MULTIVENT_DISABLE
-infoSerial<<F("\n(+)MULTIVENT");
-#else
-infoSerial<<F("\n(-)MULTIVENT");
-#endif
-
-#ifdef HUMIDIFIER_ENABLE
-infoSerial<<F("\n(+)HUMIDIFIER");
-#endif
-
-#ifdef NOSERIAL
-infoSerial<<F("\nNOSERIAL");
-#endif
-
-#ifdef ELEVATOR_ENABLE
-infoSerial<<F("\n(+)ELEVATOR");
-#endif
-
-#ifdef MERCURY_ENABLE
-infoSerial<<F("\n(+)MERCURY");
-#else
-infoSerial<<F("\n(-)MERCURY");
-#endif
-
-#ifdef SPRINKLER_ENABLE
-infoSerial<<F("\n(+)SPRINKLER");
-#else
-infoSerial<<F("\n(-)SPRINKLER");
-#endif
-
-#ifdef CANDRV
-infoSerial<<F("\n(+)CAN");
-#else
-infoSerial<<F("\n(-)CAN");
-#endif
-
-#ifdef PULSEPIN12
-infoSerial<<F("\n(+)PULSE on PIN12");
-#else
-infoSerial<<F("\n(-)PULSE on PIN12");
-#endif
-
-#ifdef CRYPT
-infoSerial<<F("\n(+)CRYPT");
-#else
-infoSerial<<F("\n(-)CRYPT");
-#endif
-//#ifdef IPMODBUS
-//infoSerial<<F("\n(+)IPMODBUS");
-//#endif
+printBuildOptions(infoSerial);
 infoSerial<<endl;
 
 //    WDT_Disable( WDT ) ;

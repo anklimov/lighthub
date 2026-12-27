@@ -4,6 +4,18 @@ Known issues and deferred items (code and docs). Format: `ID — item — contex
 
 ## Code
 
+- **CONFIG-BIN-RETIRE** — Migrate zeroconf-lighthub to authenticated
+  `/api/v1/info` (including log levels, network settings and portal flags).
+  Check other legacy clients and only then retire `/config.bin` over HTTP.
+  Keep the LHC3 storage layout. Never expose passwords via info or MQTT.
+
+- **PROVISION-AUTH** — Authenticate the provisioning server and the configuration
+  for the intended device before applying it. Include replay protection, key
+  rotation and recovery on memory-constrained targets. ETags are validators only.
+- **OTA-AUTH** — Verify firmware origin, target and version before activation;
+  cover interrupted updates and recovery. Review legacy file access, password
+  transport and secret redaction on all logging paths.
+
 - **AC-LEGACY** — Remove the legacy `queit` subitem alias for AC quiet mode
   (`out_ac.cpp`, `QUIET_LEGACY_P`). Fixed the typo to `quiet` in v4.6.0; drop the alias
   in the next major release.

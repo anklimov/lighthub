@@ -16,6 +16,8 @@ const char homie_P[] PROGMEM = "$homie";
 const char homiever_P[] PROGMEM = "3.0.1";
 
 const char name_P[] PROGMEM = "$name";
+const char info_P[] PROGMEM = "$info";
+const char ip_P[] PROGMEM = "$ip";
 const char nameval_P[] PROGMEM = "LightHub ";
 const char lighthub[]  = "lighthub";
 

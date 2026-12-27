@@ -7,6 +7,10 @@
  char logBuffer[LOGBUFFER_SIZE];
  int  logBufferPos=0;
  uint32_t silentTS=0;
+ void resetSyslogBuffer() {
+     logBufferPos = 0;
+     silentTS = 0;
+ }
 #endif
 
 uint8_t serialDebugLevel = 7;
@@ -17,7 +21,7 @@ extern StatusLED statusLED;
 #endif
 
 #ifdef SYSLOG_ENABLE
-extern bool syslogInitialized;
+extern volatile bool syslogInitialized;
 Streamlog::Streamlog (SerialPortType * _serialPort, uint8_t _severity , Syslog * _syslog, uint8_t _ledPattern )
 {
       serialPort=_serialPort;
