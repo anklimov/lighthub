@@ -3,14 +3,18 @@ LightHub is a Flexible open-software and open-hardware Smart Home controller for
 
 ## Start with LightHub Studio
 
-**[LightHub Studio 1.0](https://github.com/anklimov/lighthub-studio) is the recommended way to manage LightHub controllers with HTTP API v1.** Install it as a Home Assistant app, edit the wiring diagram and JSON side by side, keep snapshots and publish selected channels via MQTT Discovery. The controller runs its local logic independently.
+**[LightHub Studio](https://github.com/anklimov/lighthub-studio) is the recommended way to set up and manage LightHub controllers.** This visual editor runs in Home Assistant. Start a new project or open an existing controller's configuration as an interactive diagram. Follow the arrows to see which sensors influence which devices, change settings, and save a version before sending it to the controller.
+
+**How does one ventilation unit serve three rooms?** In this example, each room has a CO₂ sensor. The controller uses those readings to adjust the central unit and the air damper in each room. Select the ventilation block to see its connections and edit its settings.
+
+![LightHub Studio: CO₂ sensors in three rooms, a central ventilation unit and individual dampers](documentation/reference/images/studio-ventilation.png)
+
+The diagram and JSON are two views of the same project. Studio can also publish devices to Home Assistant via MQTT Discovery. Once configured, LightHub runs the local automation even when Home Assistant is offline.
 
 [Add the repository to Home Assistant](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fanklimov%2Flighthub-studio) · [Быстрый старт на русском](documentation/integrations/lighthub_studio.md) · [Firmware by board](compiled/README.md)
 
 * **Try it without hardware:** open **Новый проект → Кнопка → свет → Создать черновик**. No controller or MQTT broker required.
-* **Already running LightHub?** Back up the configuration before upgrading. With v5.0.0 on a [compatible target](compiled/README.md), verify the MAC and choose **Подключить → Только снимок → Проверить и импортировать**. Sending a project replaces the entire configuration and disables automatic portal downloads.
-
-![LightHub Studio: button 42 toggles the door light](https://raw.githubusercontent.com/anklimov/lighthub-studio/v1.0.0/docs/editor.png)
+* **Already running LightHub?** Back up the configuration before upgrading. Use a [build with HTTP API v1](compiled/README.md), verify the MAC and choose **Подключить → Только снимок → Проверить и импортировать**. Sending a project replaces the entire configuration and disables automatic portal downloads.
 
 ## Project links
 

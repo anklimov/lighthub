@@ -5,7 +5,7 @@ Detailed release notes are published on [GitHub Releases](https://github.com/ank
 
 ## v5.0.0 — LightHub Studio
 
-**[LightHub Studio 1.0](https://github.com/anklimov/lighthub-studio)** is the recommended management interface for controllers with HTTP API v1. [Quick start (RU)](documentation/integrations/lighthub_studio.md) · [Firmware selection and checksums](compiled/README.md)
+**[LightHub Studio 1.0](https://github.com/anklimov/lighthub-studio)** is the recommended visual editor for LightHub. Open an existing installation as an interactive diagram, trace connections across rooms and edit the controller's logic in Home Assistant. [Multi-room ventilation example and quick start (RU)](documentation/integrations/lighthub_studio.md) · [Firmware selection and checksums](compiled/README.md)
 
 ### Controller management
 
