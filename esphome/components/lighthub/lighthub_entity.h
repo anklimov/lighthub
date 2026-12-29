@@ -97,6 +97,21 @@ inline bool encode_numeric_value(NumericType type, float value, uint8_t &arg_typ
   }
 }
 
+/** Legacy ST_RGB / ST_RGBW parameter: bytes are b, g, r, w. */
+inline bool decode_rgb_value(uint8_t arg_type, uint32_t parameter, uint8_t &red, uint8_t &green, uint8_t &blue) {
+  if (arg_type != STORAGE_RGB && arg_type != STORAGE_RGBW) {
+    return false;
+  }
+  blue = static_cast<uint8_t>(parameter & 0xFFU);
+  green = static_cast<uint8_t>((parameter >> 8) & 0xFFU);
+  red = static_cast<uint8_t>((parameter >> 16) & 0xFFU);
+  return true;
+}
+
+inline uint32_t encode_rgb_value(uint8_t red, uint8_t green, uint8_t blue) {
+  return static_cast<uint32_t>(blue) | (static_cast<uint32_t>(green) << 8) | (static_cast<uint32_t>(red) << 16);
+}
+
 inline bool command_to_bool(uint8_t command, bool &state) {
   switch (command) {
     case COMMAND_ON:

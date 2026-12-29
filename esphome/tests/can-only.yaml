@@ -104,6 +104,17 @@ button:
     item_id: 1
     command: toggle
 
+light:
+  - platform: lighthub
+    name: Hall RGB
+    lighthub_id: lh_bus
+    controller_id: 21
+    item_id: 7
+    send_suffix: rgb
+    require_fresh_status: true
+    restore_mode: ALWAYS_OFF
+    default_transition_length: 0s
+
 number:
   - platform: lighthub
     name: Hall thermostat setpoint

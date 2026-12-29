@@ -196,7 +196,18 @@ static void test_traffic() {
   assert(!b.hub.has_capability(23, 1));
 }
 
+static void test_rgb_codec() {
+  uint8_t r = 0, g = 0, b = 0;
+  assert(encode_rgb_value(0x12, 0x34, 0x56) == 0x123456U);
+  assert(decode_rgb_value(STORAGE_RGB, 0x123456U, r, g, b));
+  assert(r == 0x12 && g == 0x34 && b == 0x56);
+  assert(decode_rgb_value(STORAGE_RGBW, 0xAA123456U, r, g, b));
+  assert(r == 0x12 && g == 0x34 && b == 0x56);
+  assert(!decode_rgb_value(STORAGE_HSV255, 0x123456U, r, g, b));
+}
+
 int main() {
+  test_rgb_codec();
   canbus::Canbus bus;
   LighthubComponent hub;
   hub.set_canbus(&bus);

@@ -172,6 +172,14 @@ integers.
 | `binary_sensor` | command mapping, or numeric fallback when `value_type` is explicit | — |
 | `button` | — | configured `command`, default `toggle` |
 | `number` | scalar selected by required `value_type` | value with selected storage type, `COMMAND_VOID`, default compatibility suffix `set` |
+| `light` (RGB) | `ST_RGB`/`ST_RGBW` parameter (`b,g,r,w` bytes) and ON/OFF commands | `COMMAND_RGB` with `ST_RGB`, default suffix `rgb`; OFF uses `COMMAND_OFF`/`cmd` |
+
+`light` is observed-state only: incoming status updates the entity, and an ESPHome
+/HA command sends one frame but does not keep the requested color as confirmed.
+The next status is authoritative; stale status blocks new output. `gamma_correct`
+defaults to `1.0` for raw protocol values. Optional status `suffix` filter works
+as for other entities; omit it when the controller reports RGB status with
+`none`. RGBW white is ignored on this RGB entity.
 
 `tens` uses scale 100. `float` uses IEEE-754 binary32. `percents255` is raw
 0..255. Colors and `ST_STRING` are not coerced to numerics.
@@ -255,6 +263,7 @@ clang++ -std=c++17 -Wall -Wextra -Werror -Iesphome/tests/host \
 esphome config esphome/tests/can-only.yaml
 esphome compile esphome/tests/can-only.yaml
 esphome compile esphome/lighthub-panel.yaml esphome/tests/panel-can.yaml
+# RGB light platform is also compiled by the ESP32-S3 player/gateway bench.
 
 ~/.platformio/penv/bin/pio run -e esp32-wifi -e lighthub21 -e stm32-noip
 ```
