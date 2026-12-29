@@ -131,6 +131,7 @@ script:
             and:
               - lighthub.item_available: relay
               - lighthub.device_online: {lighthub_id: lh_bus, controller_id: "${remote_id}"}
+              - lighthub.route_available: {lighthub_id: lh_bus, controller_id: "${remote_id}"}
               - lambda: return id(relay).state != desired;
           then:
             - lambda: id(tx_failed) = false;
@@ -173,7 +174,8 @@ interval:
           const bool off = !id(lh_bus).transport_available();
           if (was_off && !off) id(read_relay).execute();
           was_off = off;
-          const bool fresh = id(lh_bus).device_online(${remote_id}) && id(relay).has_fresh_status();
+          const bool fresh = id(lh_bus).route_available(${remote_id}) &&
+                             id(lh_bus).device_online(${remote_id}) && id(relay).has_fresh_status();
           const bool on = id(relay).state;
           const bool busy = id(set_relay).is_running();
           const char *message = "No fresh status";

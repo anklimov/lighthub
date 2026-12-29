@@ -22,9 +22,21 @@
 локальном item не включены; RGBW white остаётся вне области.
 
 `local_items` с `sensor_id` передаёт конечные значения локального сенсора
-после фильтров как статус `S_VAL` (`ST_FLOAT` или `ST_FLOAT_CELSIUS`).
+после фильтров как статус `S_VAL` (`ST_FLOAT`, `ST_FLOAT_CELSIUS` или
+`ST_FLOAT_FARENHEIT`). `binary_sensor_id`, `switch_id` и `number_id` дают
+статический локальный ON/OFF или числовой item с адресной командой и
+ответом на `itemQuery`; `on_command` принимает команды в automation, а
+`lighthub.report_status` публикует проверенный статус зарегистрированного
+item. `local_items` поддерживает `rgbw: true` для светильников с белым
+каналом (`ST_RGBW`, байт w — старший).
+
+Типизированные хуки: `on_discovery` (запрос/ответ lookupMAC),
+`on_metric` (`UpTime`/`FreeHeap`), `on_capabilities`,
+`on_radio_connected`/`on_radio_disconnected`. Сессия радио сбрасывает
+актуальность item и устройства; повторные команды не подавляются.
 Пример передачи температуры через мастер и автономного `TOGGLE` с GPIO0:
-[стенд ESP32-S3](../packages/s3-can-bench.yaml).
+[стенд ESP32-S3](../packages/s3-can-bench.yaml). Радиопрофиль и ограничения:
+[PACKET_INTERFACE_PROFILE.md](PACKET_INTERFACE_PROFILE.md), [ROUTING.md](ROUTING.md).
 
 ## Общий контракт
 

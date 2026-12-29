@@ -1,0 +1,29 @@
+substitutions:
+  node_name: lh-dual-gateway
+  peer_mac: "02:00:00:00:00:32"
+  node_id: "31"
+  other_id: "32"
+  logical_mac: "02:00:00:00:01:32"
+
+packages:
+  base: !include radio-base.yaml
+
+canbus:
+  - platform: esp32_can
+    id: wire
+    can_id: 0
+    use_extended_id: true
+    bit_rate: 50KBPS
+    tx_enqueue_timeout: 0ms
+    rx_pin: GPIO4
+    tx_pin: GPIO5
+
+lighthub:
+  canbus_id: wire
+  radio_peers:
+    - packet_interface_id: unicast_pi
+      controller_id: ${other_id}
+      lookup_mac: ${logical_mac}
+      subscriptions: [31]
+      publish_to_can: true
+      allow_downlink: true

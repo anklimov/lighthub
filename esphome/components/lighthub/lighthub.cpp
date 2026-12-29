@@ -5,6 +5,10 @@
 #include <cinttypes>
 #include <cmath>
 #include <cstring>
+#ifdef USE_ESP32
+#include <esp_system.h>
+#include <esp_timer.h>
+#endif
 
 #ifdef USE_LIGHT
 #include "esphome/components/light/light_state.h"
@@ -34,15 +38,21 @@ static bool valid_address(uint32_t item, uint32_t subitem, uint32_t suffix) {
 }
 
 void LighthubComponent::setup() {
+#ifndef LIGHTHUB_RADIO_ONLY
   if (this->canbus_ == nullptr) {
     ESP_LOGE(TAG, "No CAN bus configured");
     this->mark_failed();
     return;
   }
   this->canbus_->add_frame_callback([this](const canbus::CanFrame &frame) { this->on_can_frame_(frame); });
+#endif
+#ifdef USE_LIGHTHUB_RADIO
+  this->setup_radio_();
+#endif
   const uint32_t now = millis();
   this->last_poll_ms_ = now;
   this->last_heartbeat_ms_ = now;
+  this->announcing_ = true;
 }
 
 void LighthubComponent::dump_config() {
@@ -62,6 +72,7 @@ void LighthubComponent::dump_config() {
 }
 
 void LighthubComponent::loop() {
+#ifndef LIGHTHUB_RADIO_ONLY
   if (!this->canbus_)
     return;
   const bool off = this->canbus_->get_status().bus_off;
@@ -71,7 +82,16 @@ void LighthubComponent::loop() {
     this->lookups_ = {};
     if (off) {
       this->counters_.bus_off++;
-      for (auto &item : this->local_rgb_items_)
+      this->confirmed_ = false;
+      this->assignment_pending_ = false;
+#ifdef USE_LIGHTHUB_RADIO
+      for (auto &peer : this->peers_) {
+        peer.pending = false;
+        peer.count = 0;
+      }
+#endif
+      this->announcing_ = true;
+      for (auto &item : this->locals_)
         item.reported_valid = false;
       this->invalidate_(0);
       this->publish_device_changes_(millis());
@@ -79,14 +99,22 @@ void LighthubComponent::loop() {
   }
   if (off)
     return;
+#endif
 
   // Bounded per-loop work keeps the component loop non-blocking.
   for (size_t i = 0; i < 8 && this->rx_count_ > 0; ++i) {
-    const RxFrame frame = this->rx_queue_[this->rx_head_];
+    RxFrame frame = this->rx_queue_[this->rx_head_];
     this->rx_head_ = (this->rx_head_ + 1) % RX_QUEUE_SIZE;
     this->rx_count_--;
+#ifdef USE_LIGHTHUB_RADIO
+    if (!this->forward_can_(frame))
+      continue;
+#endif
     this->process_frame_(frame);
   }
+#ifdef USE_LIGHTHUB_RADIO
+  this->poll_radio_();
+#endif
 
   const uint32_t now = millis();
   if (now - this->last_poll_ms_ >= 1000) {
@@ -110,7 +138,13 @@ void LighthubComponent::loop() {
     if (device.seen && !device.online(now))
       this->invalidate_(device.id);
   }
-  this->poll_local_rgb_statuses_();
+  if (this->local_mac_ && !this->local_conflict_ &&
+      (this->announcing_ || now - this->last_announcement_ms_ >= 300000)) {
+    this->announcing_ = false;
+    this->last_announcement_ms_ = now;
+    this->announce_();
+  }
+  this->poll_local_statuses_();
   this->publish_device_changes_(now);
   // Drain earlier replies before opening a new capability probe.
   if (!this->rx_count_)
@@ -122,6 +156,7 @@ void LighthubComponent::loop() {
   }
 }
 
+#ifndef LIGHTHUB_RADIO_ONLY
 void LighthubComponent::on_can_frame_(const canbus::CanFrame &frame) {
   this->counters_.frames_rx++;
 #ifdef USE_CANBUS_FD
@@ -144,21 +179,31 @@ void LighthubComponent::on_can_frame_(const canbus::CanFrame &frame) {
     this->counters_.malformed++;
     return;
   }
-  // This client does not forward frames. Never let config/OTA bursts consume its RX ring.
+  // Never let config/OTA bursts consume the RX ring.
   const auto &id = queued.id;
-  if (!((id.type == itemCommand && (id.status || this->is_local_command_target_(id))) || id.type == capabilities ||
-        (id.type == lookupMAC && !this->devices_.empty()) ||
+#ifdef USE_LIGHTHUB_RADIO
+  const bool routed = (id.type == lookupMAC || (id.device && (id.type == itemCommand || id.type == itemQuery ||
+                        (id.type == metric && (id.subj == UpTime || id.subj == FreeHeap)))));
+#else
+  constexpr bool routed = false;
+#endif
+  if (!(routed || (id.type == itemCommand && (id.status || (id.device && id.device == this->controller_id_))) ||
+         id.type == capabilities ||
+         (id.type == itemQuery && !id.status && this->find_local_(id)) ||
+         (id.type == lookupMAC && (this->local_mac_ || !this->devices_.empty() || !this->discovery_callbacks_.empty())) ||
         (id.type == metric && id.status && (id.subj == UpTime || id.subj == FreeHeap) &&
          this->find_device_(id.device) != nullptr))) {
     this->counters_.filtered++;
     return;
   }
   queued.received_ms = millis();
+  queued.data_len = queued.dlc;
   std::memcpy(queued.data.data(), frame.data, queued.dlc);
   if (!this->enqueue_rx_(queued)) {
     this->counters_.rx_queue_dropped++;
   }
 }
+#endif
 
 bool LighthubComponent::enqueue_rx_(const RxFrame &frame) {
   if (this->rx_count_ >= RX_QUEUE_SIZE) {
@@ -170,19 +215,53 @@ bool LighthubComponent::enqueue_rx_(const RxFrame &frame) {
   return true;
 }
 
+bool LighthubComponent::can_available_() const {
+#ifndef LIGHTHUB_RADIO_ONLY
+  return this->canbus_ && !this->bus_off_ && !this->canbus_->get_status().bus_off;
+#else
+  return false;
+#endif
+}
+
+bool LighthubComponent::transport_available() const {
+#ifdef LIGHTHUB_RADIO_ONLY
+  return !this->peers_.empty() && this->session_connected(this->peers_.front().id);
+#elif defined(USE_LIGHTHUB_RADIO)
+  if (this->can_available_())
+    return true;
+  for (const auto &peer : this->peers_)
+    if (this->session_connected(peer.id))
+      return true;
+  return false;
+#else
+  return this->can_available_();
+#endif
+}
+
 bool LighthubComponent::send_frame_(uint32_t id, const uint8_t *data, uint8_t dlc) {
-  if (!this->transport_available() || id > 0x1FFFFFFFUL || dlc > canbus::CAN_MAX_DATA_LENGTH) {
-    this->counters_.tx_errors++;
-    return false;
+  Frame out{};
+  if (!this->local_conflict_ && this->transport_available() && dlc <= 8 && decodeCanIdentifier(id, out.id)) {
+    out.dlc = out.data_len = dlc;
+    std::memcpy(out.data.data(), data, dlc);
+#ifdef USE_LIGHTHUB_RADIO
+    return this->originate_(out);
+#else
+    return this->send_can_(out);
+#endif
   }
+  this->counters_.tx_errors++;
+  return false;
+}
+
+bool LighthubComponent::send_can_(const Frame &out) {
+#ifndef LIGHTHUB_RADIO_ONLY
+  if (!this->can_available_() || out.rtr || out.dlc > 8 || out.dlc != out.data_len)
+    return false;
   canbus::CanFrame frame{};
   frame.use_extended_id = true;
-  frame.remote_transmission_request = false;
-  frame.can_id = id;
-  frame.can_data_length_code = dlc;
-  if (data != nullptr && dlc != 0) {
-    std::memcpy(frame.data, data, dlc);
-  }
+  frame.can_id = out.identifier();
+  frame.can_data_length_code = out.dlc;
+  std::memcpy(frame.data, out.data.data(), out.dlc);
   const canbus::Error error = this->canbus_->send_data(frame);
   if (error != canbus::ERROR_OK) {
     this->counters_.tx_errors++;
@@ -191,6 +270,10 @@ bool LighthubComponent::send_frame_(uint32_t id, const uint8_t *data, uint8_t dl
   }
   this->counters_.frames_tx++;
   return true;
+#else
+  (void) out;
+  return false;
+#endif
 }
 
 bool LighthubComponent::send_command(uint32_t target, uint32_t item, uint32_t subitem, uint32_t suffix,
@@ -369,9 +452,11 @@ bool LighthubComponent::send_capabilities_response_() {
   Capabilities caps{};
   caps.major = VERSION_MAJOR;
   caps.minor = VERSION_MINOR;
-  // ESPHome acts as a protocol 1.1 heartbeat participant. It does not host LightHub
-  // items or configuration yet, so server-side query/config flags are not advertised.
-  caps.flags = CAP_UPTIME;
+  caps.flags = this->heartbeat_interval_ms_ ? static_cast<uint32_t>(CAP_UPTIME) : 0U;
+  if (!this->locals_.empty())
+    caps.flags |= CAP_ITEM_QUERY;
+  if (this->local_mac_)
+    caps.flags |= CAP_LOOKUP_CLIENT;
   uint8_t data[CAPABILITIES_RESPONSE_DLC];
   encodeCapabilities(caps, data);
   uint32_t id = 0;
@@ -381,11 +466,29 @@ bool LighthubComponent::send_capabilities_response_() {
   return this->send_frame_(id, data, CAPABILITIES_RESPONSE_DLC);
 }
 
+void LighthubComponent::announce_() {
+  uint8_t mac[6], data[8];
+  for (size_t i = 0; i < sizeof(mac); ++i)
+    mac[i] = this->local_mac_ >> (8 * (5 - i));
+  // Discovery profile 2: ESPHome application, no CAN bootloader.
+  encodeLookupRequest(mac, {2, LookupMode::App, false}, data);
+  uint32_t id;
+  this->assignment_pending_ = encodeCanIdentifier(0, 0, lookupMAC, false, id) &&
+                              this->send_frame_(id, data, sizeof(data));
+  if (this->assignment_pending_)
+    this->counters_.announcements++;
+}
+
 bool LighthubComponent::send_heartbeat_(uint32_t now) {
   if (this->controller_id_ == 0) {
     return false;
   }
+#ifdef USE_ESP32
+  (void) now;
+  const uint32_t uptime = esp_timer_get_time() / 1000000ULL;
+#else
   const uint32_t uptime = now / 1000UL;
+#endif
   uint8_t data[4];
   writeLe32(data, uptime);
   uint32_t id = 0;
@@ -396,6 +499,11 @@ bool LighthubComponent::send_heartbeat_(uint32_t now) {
     return false;
   }
   this->counters_.heartbeats++;
+#ifdef USE_ESP32
+  writeLe32(data, esp_get_free_heap_size());
+  if (encodeCanIdentifier(FreeHeap, this->controller_id_, metric, true, id))
+    this->send_frame_(id, data, sizeof(data));
+#endif
   return true;
 }
 
@@ -447,7 +555,14 @@ bool LighthubComponent::device_online(uint32_t device) const {
 }
 
 bool LighthubComponent::route_available(uint32_t device) const {
-  return device > 0 && device <= UINT8_MAX && this->transport_available() && !this->blocked_(device);
+  if (!device || device > UINT8_MAX || device == this->controller_id_ || !this->transport_available() ||
+      this->blocked_(device))
+    return false;
+#ifdef USE_LIGHTHUB_RADIO
+  return this->available_radio_(device);
+#else
+  return true;
+#endif
 }
 
 bool LighthubComponent::device_in_app(uint32_t device) const {
@@ -483,47 +598,48 @@ DeviceInfo *LighthubComponent::find_device_(uint8_t device) {
   return nullptr;
 }
 
-LighthubComponent::LocalRgbItem *LighthubComponent::find_local_rgb_(uint16_t item_id) {
-  for (auto &entry : this->local_rgb_items_) {
-    if (entry.item_id == item_id) {
+LighthubComponent::LocalItem *LighthubComponent::find_local_(const CanIdentifier &id) {
+  if (!this->controller_id_ || id.device != this->controller_id_ || (id.subj & 63) != 63)
+    return nullptr;
+  for (auto &entry : this->locals_) {
+    if (entry.item_id == (id.subj >> 6)) {
       return &entry;
     }
   }
   return nullptr;
 }
 
-const LighthubComponent::LocalRgbItem *LighthubComponent::find_local_rgb_(uint16_t item_id) const {
-  for (const auto &entry : this->local_rgb_items_) {
-    if (entry.item_id == item_id) {
-      return &entry;
-    }
-  }
-  return nullptr;
+bool LighthubComponent::encode_number_(NumericType type, float value, ItemCommandPayload &out) {
+  out.suffixCode = SUFFIX_SET;
+  return encode_numeric_value(type, value, out.argType, out.parameter);
 }
 
-bool LighthubComponent::is_local_command_target_(const CanIdentifier &id) const {
-  if (this->controller_id_ == 0 || id.type != itemCommand || id.status || id.device != this->controller_id_ ||
-      this->local_rgb_items_.empty()) {
-    return false;
-  }
-  uint16_t item = 0;
-  uint8_t subitem = 0;
-  decodeItemAddress(id.subj, item, subitem);
-  return item != 0 && subitem == 63 && this->find_local_rgb_(item) != nullptr;
+bool LighthubComponent::decode_number_(NumericType type, const ItemCommandPayload &in, float &value) {
+  return in.cmdCode == COMMAND_VOID && in.suffixCode == SUFFIX_SET &&
+         decode_numeric_value(in.argType, in.parameter, type, value);
 }
 
-void LighthubComponent::report_local_sensor_(uint16_t item_id, float value, bool celsius) {
-  if (!std::isfinite(value))
-    return;
+void LighthubComponent::report_local_sensor_(uint16_t item_id, float value, NumericType type) {
   ItemCommandPayload status{};
-  status.argType = celsius ? STORAGE_FLOAT_CELSIUS : STORAGE_FLOAT;
+  if (!encode_numeric_value(type, value, status.argType, status.parameter))
+    return;
   status.suffixCode = SUFFIX_VAL;
-  status.parameter = floatToBits(value);
   if (this->send_local_status_(item_id, status)) {
     ESP_LOGD(TAG, "Local sensor %u:%u queued /val=%.2f", this->controller_id_, item_id, value);
   } else {
     ESP_LOGW(TAG, "Local sensor %u:%u: status was not queued", this->controller_id_, item_id);
   }
+}
+
+bool LighthubComponent::report_status(uint32_t item, uint32_t suffix, uint32_t command, uint32_t type,
+                                      uint32_t parameter, uint8_t effect, uint8_t param) {
+  if (!valid_address(item, 63, suffix) || type >= STORAGE_STRING || command > COMMAND_RESET ||
+      (!command && !type) || (type >= STORAGE_FLOAT && type <= STORAGE_FLOAT_FARENHEIT &&
+      !std::isfinite(bitsToFloat(parameter))) ||
+      std::find(this->command_items_.begin(), this->command_items_.end(), item) == this->command_items_.end())
+    return false;
+  return this->send_local_status_(item, {static_cast<uint8_t>(command), static_cast<uint8_t>(type), effect,
+                                         static_cast<uint8_t>(suffix), param, parameter});
 }
 
 bool LighthubComponent::send_local_status_(uint16_t item_id, const ItemCommandPayload &status) {
@@ -545,16 +661,11 @@ bool LighthubComponent::send_local_status_(uint16_t item_id, const ItemCommandPa
   return this->send_frame_(id, data, 8);
 }
 
-void LighthubComponent::handle_local_command_(LocalRgbItem &item, const ItemCommandPayload &payload) {
+bool LighthubComponent::handle_rgb_(light::LightState *state, const ItemCommandPayload &payload, bool rgbw) {
 #ifdef USE_LIGHT
-  if (item.light == nullptr) {
-    return;
-  }
-  ESP_LOGD(TAG, "Local RGB item %u: suffix=%u cmd=%u type=%u raw=0x%08" PRIX32,
-           item.item_id, payload.suffixCode, payload.cmdCode, payload.argType, payload.parameter);
-  auto *state = item.light;
   bool on = true;
   bool supported = true;
+  float color_scale = 1.0f;
   int level = -1;  // A plain ON or HS update must preserve the previous /set brightness.
   auto call = state->make_call();
   if (payload.cmdCode == COMMAND_OFF || payload.cmdCode == COMMAND_HALT || payload.cmdCode == COMMAND_XOFF) {
@@ -567,9 +678,15 @@ void LighthubComponent::handle_local_command_(LocalRgbItem &item, const ItemComm
                        payload.cmdCode == COMMAND_VOID || power;
     uint8_t r, g, b;
     if (color && decode_rgb_value(payload.argType, payload.parameter, r, g, b)) {
-      level = std::max({r, g, b});
-      if (level > 0)
-        call.set_rgb(r / float(level), g / float(level), b / float(level));
+      const int peak = std::max({r, g, b});
+      const int white = rgbw && payload.argType == STORAGE_RGBW ? payload.parameter >> 24 : 0;
+      level = std::max(peak, white);
+      if (peak)
+        call.set_rgb(r / float(peak), g / float(peak), b / float(peak));
+      if (rgbw && level) {
+        color_scale = peak / float(level);
+        call.set_white(white / float(level));
+      }
     } else if (color && (payload.argType == STORAGE_HS || payload.argType == STORAGE_HSV255)) {
       float red, green, blue;
       supported = decode_hs_color(payload.parameter, red, green, blue);
@@ -578,6 +695,10 @@ void LighthubComponent::handle_local_command_(LocalRgbItem &item, const ItemComm
         level = static_cast<uint8_t>(payload.parameter);
       if (supported && level != 0)
         call.set_rgb(red, green, blue);
+      if (rgbw && supported && level != 0) {
+        call.set_white(0);
+        call.set_color_brightness(1.0f);
+      }
     } else if (payload.cmdCode == COMMAND_VOID && payload.suffixCode == SUFFIX_SET) {
       float value;
       supported = (payload.argType == STORAGE_INT32 || payload.argType == STORAGE_UINT32 ||
@@ -587,64 +708,80 @@ void LighthubComponent::handle_local_command_(LocalRgbItem &item, const ItemComm
                   value >= 0 && value <= 255;
       if (supported)
         level = std::lround(value);
+      if (rgbw)
+        color_scale = state->remote_values.get_color_brightness();
     } else {
       supported = power;
     }
   }
-  if (!supported) {
-    this->counters_.unsupported++;
-    ESP_LOGD(TAG, "Local RGB item %u: unsupported command or value", item.item_id);
-    return;
-  }
+  if (!supported)
+    return false;
   if (level > 0) {
-    call.set_color_brightness(1.0f);
+    call.set_color_brightness(color_scale);
     call.set_brightness(level / 255.0f);
   }
   call.set_transition_length(0);
   call.set_state(on && level != 0);
   call.perform();
-  // A repeated ON/OFF can resynchronize a master that missed the previous state.
-  item.reported_valid = false;
+  return true;
 #else
-  (void) item;
+  (void) state;
   (void) payload;
+  (void) rgbw;
+  return false;
 #endif
 }
 
-void LighthubComponent::poll_local_rgb_statuses_() {
+void LighthubComponent::register_local_rgb(uint16_t item_id, light::LightState *light, bool rgbw) {
 #ifdef USE_LIGHT
-  for (auto &item : this->local_rgb_items_) {
-    if (item.light == nullptr) {
-      continue;
-    }
-    const auto &values = item.light->remote_values;
-    const bool on = values.is_on();
-    const uint32_t hsv = encode_hsv255_value(values.get_red(), values.get_green(), values.get_blue(),
-                                            values.get_brightness() * values.get_color_brightness());
-    if (item.reported_valid && item.reported_on == on && item.reported_hsv == hsv) {
-      continue;
-    }
-    // Report local state changes (boot, incoming command, local UI) once. No retry loop.
-    item.reported_valid = true;
-    item.reported_on = on;
-    item.reported_hsv = hsv;
-    ESP_LOGD(TAG, "Local RGB item %u: %s HSV=%u,%u,%u", item.item_id, on ? "ON" : "OFF",
-             unsigned(hsv >> 16), unsigned((hsv >> 8) & 255), unsigned(hsv & 255));
+  if (!light)
+    return;
+  this->locals_.push_back({item_id, [light, rgbw](ItemCommandPayload &status) {
+    const auto &values = light->remote_values;
     // The master needs ON/OFF for /cmd and ST_HSV255 for Studio's /set templates.
-    ItemCommandPayload status{};
-    status.cmdCode = on ? COMMAND_ON : COMMAND_OFF;
-    status.argType = STORAGE_HSV255;
-    status.parameter = hsv;
-    if (!this->send_local_status_(item.item_id, status)) {
-      ESP_LOGW(TAG, "Local RGB item %u: status was not queued", item.item_id);
+    status.cmdCode = values.is_on() ? COMMAND_ON : COMMAND_OFF;
+    if (rgbw) {
+      const float level = values.get_brightness() * 255.0f;
+      const float scale = level * values.get_color_brightness();
+      status.argType = STORAGE_RGBW;
+      status.parameter = encode_rgb_value(std::lround(values.get_red() * scale), std::lround(values.get_green() * scale),
+                                          std::lround(values.get_blue() * scale)) |
+                         (static_cast<uint32_t>(std::lround(values.get_white() * level)) << 24);
+      return true;
     }
-  }
+    status.argType = STORAGE_HSV255;
+    status.parameter = encode_hsv255_value(values.get_red(), values.get_green(), values.get_blue(),
+                                           values.get_brightness() * values.get_color_brightness());
+    return true;
+  }, [light, rgbw](const ItemCommandPayload &in) { return handle_rgb_(light, in, rgbw); }});
+#else
+  (void) item_id;
+  (void) light;
+  (void) rgbw;
 #endif
+}
+
+void LighthubComponent::poll_local_statuses_() {
+  for (auto &item : this->locals_) {
+    ItemCommandPayload status{};
+    if (!item.read(status)) {
+      item.reported_valid = false;
+      continue;
+    }
+    if (item.reported_valid && item.last.cmdCode == status.cmdCode && item.last.parameter == status.parameter)
+      continue;
+    item.last = status;
+    item.reported_valid = true;  // No implicit retry.
+    ESP_LOGD(TAG, "Local item %u: cmd=%u type=%u raw=0x%08" PRIX32, item.item_id, status.cmdCode,
+             status.argType, status.parameter);
+    if (!this->send_local_status_(item.item_id, status))
+      ESP_LOGW(TAG, "Local item %u: status was not queued", item.item_id);
+  }
 }
 
 bool LighthubComponent::blocked_(uint8_t device) const {
   const auto *entry = this->get_device(device);
-  return entry != nullptr && entry->blocked();
+  return this->local_conflict_ || (entry != nullptr && entry->blocked());
 }
 
 void LighthubComponent::invalidate_(uint8_t device) {
@@ -681,11 +818,33 @@ void LighthubComponent::observe_lookup_(const RxFrame &frame) {
     this->counters_.malformed++;
     return;
   }
-  uint64_t mac = 0;
-  for (size_t i = 0; i < LOOKUP_MAC_DLC; ++i)
-    mac = (mac << 8) | frame.data[i];
+  const uint64_t mac = frame.mac();
   if (mac == 0 || mac == 0xFFFFFFFFFFFFULL) {
     this->counters_.malformed++;
+    return;
+  }
+  DiscoveryEvent event{mac, id.device, id.subj, false, {}};
+  event.extended = decodeLookupInfo(frame.data.data(), frame.dlc, event.profile);
+  if (id.status && this->local_mac_ && (id.device == this->controller_id_ || mac == this->local_mac_)) {
+    if (id.device != this->controller_id_ || mac != this->local_mac_) {
+      if (!this->local_conflict_) {
+        this->local_conflict_ = true;
+        this->counters_.conflicts++;
+        this->invalidate_(0);
+        this->notify_device_(DeviceEvent::CONFLICT, this->controller_id_);
+        ESP_LOGE(TAG, "Local CAN ID %u conflicts with master assignment %u", this->controller_id_, id.device);
+      }
+    } else if (this->assignment_pending_ && frame.received_ms - this->last_announcement_ms_ < 5000) {
+      this->assignment_pending_ = false;
+      this->confirmed_ = true;
+      this->config_crc_ = id.subj;
+      // MAC-pinned panels ignore status until they see this assignment.
+      for (auto &item : this->locals_)
+        item.reported_valid = false;
+      ESP_LOGD(TAG, "Master confirmed ID %u CRC=%04X", id.device, id.subj);
+    }
+    for (auto &callback : this->discovery_callbacks_)
+      callback(event);
     return;
   }
 
@@ -707,7 +866,8 @@ void LighthubComponent::observe_lookup_(const RxFrame &frame) {
   if (!id.status) {
     slot->mac = mac;
     slot->received_ms = frame.received_ms;
-    slot->extended = decodeLookupInfo(frame.data.data(), frame.dlc, slot->info);
+    slot->extended = event.extended;
+    slot->info = event.profile;
     for (auto &device : this->devices_) {
       if (device.mac != mac)
         continue;
@@ -719,6 +879,8 @@ void LighthubComponent::observe_lookup_(const RxFrame &frame) {
       }
       this->invalidate_(device.id);
     }
+    for (auto &callback : this->discovery_callbacks_)
+      callback(event);
     return;
   }
 
@@ -759,10 +921,14 @@ void LighthubComponent::observe_lookup_(const RxFrame &frame) {
   }
   if (matched)
     slot->mac = 0;
+  for (auto &callback : this->discovery_callbacks_)
+    callback(event);
 }
 
 void LighthubComponent::process_frame_(const RxFrame &frame) {
   const auto &id = frame.id;
+  if (this->local_conflict_)
+    return;
   auto *device = this->find_device_(id.device);
   // A first heartbeat after a long loop stall cannot renew pre-outage items.
   if (device && device->seen && !device->online(frame.received_ms))
@@ -772,6 +938,22 @@ void LighthubComponent::process_frame_(const RxFrame &frame) {
     case lookupMAC:
       this->observe_lookup_(frame);
       return;
+    case itemQuery: {
+      auto *local = this->find_local_(id);
+      uint8_t suffix;
+      ItemCommandPayload status{};
+      if (!local || id.status || !decodeItemQuery(frame.data.data(), frame.dlc, suffix) ||
+          suffix > SUFFIX_SET || !local->read(status) ||
+          (suffix == SUFFIX_CMD && !status.cmdCode) || (suffix == SUFFIX_SET && !status.argType)) {
+        this->counters_.unsupported++;
+        return;
+      }
+      if (suffix)
+        status.suffixCode = suffix;
+      if (this->send_local_status_(local->item_id, status))
+        this->counters_.query_answers++;
+      return;
+    }
     case itemCommand: {
       if (device && device->blocked())
         return;
@@ -800,12 +982,18 @@ void LighthubComponent::process_frame_(const RxFrame &frame) {
           this->counters_.wrong_target++;
           return;
         }
-        auto *local = this->find_local_rgb_(item);
-        if (local == nullptr) {
+        auto *local = this->find_local_(id);
+        if (!local && std::find(this->command_items_.begin(), this->command_items_.end(), item) !=
+                          this->command_items_.end()) {
+          for (auto &callback : this->local_command_callbacks_)
+            callback(item, payload);
+          return;
+        }
+        if (!local || !local->write || !local->write(payload)) {
           this->counters_.unsupported++;
           return;
         }
-        this->handle_local_command_(*local, payload);
+        local->reported_valid = false;
         return;
       }
       ESP_LOGD(TAG, "Status controller=%u item=%u sub=%u suffix=%u cmd=%u type=%u raw=0x%08" PRIX32,
@@ -870,6 +1058,8 @@ void LighthubComponent::process_frame_(const RxFrame &frame) {
           return;
       }
       this->remember_capabilities_(id.device, caps, frame.received_ms);
+      for (auto &callback : this->capabilities_callbacks_)
+        callback({id.device, caps.major, caps.minor, caps.flags, frame.received_ms, true});
       for (auto &read : this->refreshes_) {
         if (read.device == id.device && read.waiting)
           read.answered = true;
@@ -895,12 +1085,13 @@ void LighthubComponent::process_frame_(const RxFrame &frame) {
         this->observe_activity_(*device, frame.received_ms);
         if (restarted)
           this->notify_device_(DeviceEvent::RESTART, device->id);
-        return;
       } else {
         device->free_heap = value;
         device->has_heap = true;
+        this->observe_activity_(*device, frame.received_ms);
       }
-      this->observe_activity_(*device, frame.received_ms);
+      for (auto &callback : this->metric_callbacks_)
+        callback({id.device, id.subj, value});
       return;
     }
     default:

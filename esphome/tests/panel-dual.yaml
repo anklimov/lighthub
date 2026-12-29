@@ -1,0 +1,20 @@
+# Waveshare CAN panel + bridge to one panel-rf. Exactly one bridge per CAN segment.
+substitutions:
+  peer_mac: "02:00:00:00:00:32"
+  can_rx: GPIO16
+  can_tx: GPIO15
+
+packages:
+  panel: !include panel-radio-base.yaml
+  transport: !include ../packages/panel-can.yaml
+
+esphome:
+  name: lh-panel-dual
+
+lighthub:
+  controller_id: 31
+  radio_peers:
+    - packet_interface_id: unicast_pi
+      controller_id: 32
+      targets: ["${remote_id}"]
+      subscriptions: ["${remote_id}"]

@@ -12,6 +12,8 @@ struct LightColorValues {
   float get_red() const { return red; }
   float get_green() const { return green; }
   float get_blue() const { return blue; }
+  float white{0};
+  float get_white() const { return white; }
 };
 
 class LightState {
@@ -23,6 +25,7 @@ class LightState {
     void set_state(bool on) { target.on = on; }
     void set_transition_length(unsigned) {}
     void set_brightness(float value) { target.brightness = value; }
+    void set_white(float value) { target.white = value; }
     void set_color_brightness(float value) { target.color_brightness = value; }
     void set_rgb(float r, float g, float b) {
       // ESPHome normalizes color, independently of the brightness field.

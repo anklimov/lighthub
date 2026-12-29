@@ -1,0 +1,65 @@
+# Test pair, no Wi-Fi AP or physical outputs. Override both peer MACs before flashing.
+esphome:
+  name: ${node_name}
+
+esp32:
+  board: esp32-s3-devkitc-1
+  framework:
+    type: esp-idf
+
+external_components:
+  - source:
+      type: local
+      path: ../components
+    components: [lighthub]
+
+logger:
+
+packages:
+  radio: !include ../packages/pi-unicast.yaml
+
+lighthub:
+  id: lh_bus
+  controller_id: ${node_id}
+  on_radio_connected:
+    - lambda: ESP_LOGI("bench", "Connected peer %u", controller_id);
+  on_radio_disconnected:
+    - lambda: ESP_LOGI("bench", "Lost peer %u", controller_id);
+  local_items:
+    - item_id: 2
+      sensor_id: chip
+      value_type: celsius
+    - item_id: 4
+      switch_id: bench_switch
+
+switch:
+  - platform: template
+    id: bench_switch
+    internal: true
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+
+sensor:
+  - platform: internal_temperature
+    id: chip
+    internal: true
+    update_interval: 15s
+  - platform: lighthub
+    id: other_chip
+    lighthub_id: lh_bus
+    controller_id: ${other_id}
+    item_id: 2
+    suffix: val
+    value_type: celsius
+    internal: true
+    on_value:
+      - lambda: ESP_LOGI("bench", "Peer ${other_id} chip %.2f C", x);
+
+interval:
+  - interval: 30s
+    then:
+      - lambda: |-
+          const auto &c = id(lh_bus).get_counters();
+          ESP_LOGI("bench", "PI session=%d rx=%u tx=%u forwarded=%u denied=%u expired=%u dropped=%u",
+                   id(lh_bus).session_connected(${other_id}), unsigned(c.radio_rx), unsigned(c.radio_tx),
+                   unsigned(c.forwarded), unsigned(c.policy_dropped), unsigned(c.expired), unsigned(c.rx_queue_dropped));

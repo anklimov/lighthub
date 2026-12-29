@@ -1,0 +1,16 @@
+# One pre-provisioned ESP-NOW peer, local test secret only.
+espnow:
+  channel: 6
+  auto_add_peer: false
+  peers: ["${peer_mac}"]
+
+packet_interface:
+  - platform: espnow
+    id: unicast_pi
+    peer_address: "${peer_mac}"
+    encryption:
+      key: !secret lighthub_bench_key
+      rolling_code_enable: true
+    reliability:
+      type: hdlc
+    session:

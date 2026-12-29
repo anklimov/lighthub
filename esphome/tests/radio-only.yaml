@@ -1,0 +1,18 @@
+substitutions:
+  node_name: lh-rf-endpoint
+  peer_mac: "02:00:00:00:00:31"
+  node_id: "32"
+  other_id: "31"
+  logical_mac: "02:00:00:00:01:32"
+
+packages:
+  base: !include radio-base.yaml
+
+lighthub:
+  discovery_mac: ${logical_mac}
+  radio_peers:
+    - packet_interface_id: unicast_pi
+      controller_id: ${other_id}
+      targets: ["${other_id}"]
+      subscriptions: [31]
+      allow_downlink: true

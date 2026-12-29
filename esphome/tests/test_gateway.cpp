@@ -199,6 +199,57 @@ static void test_traffic() {
   assert(!b.hub.has_capability(23, 1));
 }
 
+static void test_owned_items() {
+  struct Output {
+    bool valid{false}, state{false}, requested{false};
+    bool has_state() const { return valid; }
+    void toggle() { requested = !state; }
+    void control(bool v) { requested = v; }
+  } relay, input;
+  now_ms = 25;
+  canbus::Canbus bus;
+  LighthubComponent hub;
+  hub.set_canbus(&bus);
+  hub.set_controller_id(21);
+  hub.set_discovery_mac(0x020304050607ULL);
+  hub.register_local_switch(1, &relay);
+  hub.register_local_binary(2, &input);
+  hub.setup();
+  hub.loop();
+  const uint8_t lookup[] = {2,3,4,5,6,7,2,0x10};
+  assert(bus.sent.size() == 1 && bus.sent[0].can_id == 0x02000000 && !memcmp(bus.sent[0].data, lookup, 8));
+  bus.receive(ASSIGN);
+  bus.receive({0x0915007F, true, false, 1, {0}});
+  bus.receive({0x0A150000, true, false, 1, {0}});
+  hub.loop();
+  assert(hub.assignment_confirmed() && hub.config_crc() == 0xABCD);
+  assert(bus.sent.size() == 2 && bus.sent.back().can_id == 0x1A150000 && bus.sent.back().data[2] == 7);
+  relay.valid = input.valid = true;
+  hub.loop();
+  assert(bus.sent.size() == 4 && bus.sent.back().data[0] == COMMAND_OFF);
+  bus.receive({0x0115007F, true, false, 8, {COMMAND_TOGGLE, 0, 1}});
+  bus.receive({0x011500BF, true, false, 8, {COMMAND_ON, 0, 1}});
+  hub.loop();
+  assert(relay.requested && !input.requested && bus.sent.back().data[0] == COMMAND_OFF);
+  relay.state = true;
+  hub.loop();
+  assert(bus.sent.back().data[0] == COMMAND_ON);
+  bus.sent.clear();
+  bus.receive({0x0915007F, true, false, 1, {SUFFIX_SET}});
+  bus.receive({0x0915007F, true, false, 1, {SUFFIX_VAL}});
+  bus.receive({0x09150041, true, false, 1, {0}});
+  bus.receive({0x0915007F, true, false, 1, {SUFFIX_CMD}});
+  hub.loop();
+  assert(bus.sent.size() == 1 && bus.sent[0].can_id == STATUS.can_id && bus.sent[0].data[2] == SUFFIX_CMD);
+  bus.receive({0x12160000, true, false, 6, {2,3,4,5,6,7}});
+  bus.receive(ASSIGN);
+  bus.receive({0x0115007F, true, false, 8, {COMMAND_OFF, 0, 1}});
+  hub.loop();
+  assert(hub.local_conflict() && !hub.assignment_confirmed() && !hub.route_available(13));
+  assert(relay.requested && !hub.send_command(13, 1, 63, 1, 4, 0, 0));
+  assert(bus.sent.size() == 1);
+}
+
 static void test_sensor_and_toggle() {
   struct Source {
     std::function<void(float)> publish;
@@ -209,8 +260,8 @@ static void test_sensor_and_toggle() {
   hub.set_controller_id(30);
   hub.set_canbus(&bus);
   hub.monitor_device(13, 0, 90000);
-  hub.register_local_sensor(2, &temp, true);
-  hub.register_local_sensor(3, &other, false);
+  hub.register_local_sensor(2, &temp, VALUE_CELSIUS);
+  hub.register_local_sensor(3, &other, VALUE_FLOAT);
   hub.setup();
   temp.publish(NAN);
   temp.publish(INFINITY);
@@ -243,6 +294,58 @@ static void test_sensor_and_toggle() {
   assert(bus.sent.size() == 4 && bus.sent.back().can_id == 0x010D1C3F);
   const uint8_t toggle[] = {4, 0, 1, 0, 0, 0, 0, 0};
   assert(memcmp(bus.sent.back().data, toggle, 8) == 0);
+}
+
+static void test_events_and_report_status() {
+  canbus::Canbus bus;
+  LighthubComponent hub;
+  hub.set_canbus(&bus);
+  hub.set_controller_id(12);
+  hub.set_discovery_mac(0x020304050607ULL);
+  std::vector<DiscoveryEvent> discovery;
+  std::vector<MetricEvent> metrics;
+  int caps = 0;
+  std::vector<ItemCommandPayload> commands;
+  hub.add_discovery_callback([&](DiscoveryEvent e) { discovery.push_back(e); });
+  hub.add_metric_callback([&](MetricEvent e) { metrics.push_back(e); });
+  hub.add_capabilities_callback([&](CapabilitiesInfo c) {
+    assert(c.device_id == 21 && c.major == 1 && c.minor == 1);
+    ++caps;
+  });
+  hub.add_local_command_callback([&](uint16_t item, ItemCommandPayload p) {
+    assert(item == 5);
+    commands.push_back(p);
+  });
+  hub.register_command_item(5);
+  hub.monitor_device(21, 0, 90000);
+  hub.setup();
+  hub.loop();
+  assert(discovery.empty() && bus.sent.size() == 1 && bus.sent[0].can_id == 0x02000000);
+  // Device 21 uses a different MAC from this local controller's discovery MAC.
+  const canbus::CanFrame app{0x02000000, true, false, 8, {2,3,4,5,6,8,42,0x14}};
+  const canbus::CanFrame assign{0x1215ABCD, true, false, 6, {2,3,4,5,6,8}};
+  bus.receive(app);
+  bus.receive(assign);
+  bus.receive(CAPS);
+  bus.receive({0x16150006, true, false, 4, {21}});
+  bus.receive({0x16150008, true, false, 4, {0, 4, 0, 0}});
+  bus.receive({0x010C017F, true, false, 8, {COMMAND_TOGGLE, 0, 1}});
+  hub.loop();
+  assert(discovery.size() == 2 && discovery[0].mac == 0x020304050608ULL && !discovery[0].controller_id &&
+         discovery[0].extended && discovery[0].profile.mode == LookupMode::App && discovery[0].profile.target == 42);
+  assert(discovery[1].controller_id == 21 && discovery[1].config_crc == 0xABCD && !discovery[1].extended);
+  assert(caps == 1);
+  assert(metrics.size() == 2 && metrics[0].metric_id == UpTime && metrics[0].value == 21 &&
+         metrics[1].metric_id == FreeHeap && metrics[1].value == 1024);
+  assert(commands.size() == 1 && commands[0].cmdCode == COMMAND_TOGGLE && commands[0].suffixCode == SUFFIX_CMD);
+  assert(hub.report_status(5, SUFFIX_VAL, COMMAND_ON, STORAGE_TENS, int32ToBits(2150), 3, 7));
+  const auto &frame = bus.sent.back();
+  assert(frame.can_id == 0x110C017F && frame.data[0] == COMMAND_ON && frame.data[1] == (STORAGE_TENS | (3 << 4)));
+  assert(frame.data[2] == SUFFIX_VAL && frame.data[3] == 7 && bitsToInt32(readLe32(frame.data + 4)) == 2150);
+  assert(!hub.report_status(4, 0, COMMAND_ON, 0, 0, 0, 0));  // not registered
+  assert(!hub.report_status(5, 0, 0, 0, 0, 0, 0));            // no command/value
+  assert(!hub.report_status(5, 0, COMMAND_ON, STORAGE_FLOAT, 0x7FC00000U, 0, 0));  // NaN
+  assert(!hub.report_status(5, 0, COMMAND_ON, STORAGE_STRING, 0, 0, 0));
 }
 
 static void test_rgb_codec() {
@@ -325,6 +428,58 @@ static void test_master_rgb() {
   b.receive(off);
   check(false, 240, 100, 128);  // Explicit repeat resynchronizes the master.
 }
+
+static void test_master_rgbw() {
+  Bench b;
+  light::LightState led;
+  b.hub.set_controller_id(30);
+  b.hub.register_local_rgb(4, &led, true);
+  constexpr uint32_t ITEM = 4 << 6 | 63;
+  // Effective channel levels, matching LightState::as_rgb()/as_rgbw().
+  auto rgb_out = [&](float channel) {
+    return std::lround(channel * led.remote_values.get_brightness() *
+                       led.remote_values.get_color_brightness() * 255);
+  };
+  auto white_out = [&]() {
+    return std::lround(led.remote_values.get_white() * led.remote_values.get_brightness() * 255);
+  };
+  // ST_RGBW: bytes 4..7 are b, g, r, w. r=128, b=64 -> peak 128; white=255 -> level 255.
+  const uint32_t rgbw = encode_rgb_value(128, 0, 64) | (255U << 24);
+  b.receive({0x011E0000 | ITEM, true, false, 8,
+             {COMMAND_RGB, STORAGE_RGBW, SUFFIX_RGB, 0, uint8_t(rgbw), uint8_t(rgbw >> 8),
+              uint8_t(rgbw >> 16), uint8_t(rgbw >> 24)}});
+  assert(led.remote_values.is_on());
+  assert(rgb_out(led.remote_values.get_red()) == 128);
+  assert(rgb_out(led.remote_values.get_blue()) == 64);
+  assert(white_out() == 255);
+  const auto &frame = b.bus.sent.back();
+  assert(frame.can_id == (0x111E0000U | ITEM) && frame.data[0] == COMMAND_ON &&
+         frame.data[1] == STORAGE_RGBW);
+  assert(frame.data[2] == SUFFIX_NONE && readLe32(frame.data + 4) == rgbw);
+  // Brightness /set scales RGB and white together and keeps their ratio.
+  b.receive({0x011E0000 | ITEM, true, false, 8, {COMMAND_VOID, STORAGE_INT32, SUFFIX_SET, 0, 128}});
+  assert(rgb_out(led.remote_values.get_red()) == 64);
+  assert(rgb_out(led.remote_values.get_blue()) == 32);
+  assert(white_out() == 128);
+  // HSV clears white and restores full color brightness at the requested value.
+  const uint32_t hsv = (120U << 16) | (100U << 8) | 255U;
+  b.receive({0x011E0000 | ITEM, true, false, 8,
+             {COMMAND_HSV, STORAGE_HSV255, SUFFIX_SET, 0, uint8_t(hsv), uint8_t(hsv >> 8),
+              uint8_t(hsv >> 16), uint8_t(hsv >> 24)}});
+  assert(rgb_out(led.remote_values.get_green()) == 255);
+  assert(white_out() == 0);
+  assert(std::lround(led.remote_values.get_brightness() * 255) == 255);
+  // OFF/ON preserves RGBW.
+  b.receive({0x011E0000 | ITEM, true, false, 8, {COMMAND_OFF, STORAGE_VOID, SUFFIX_CMD, 0}});
+  assert(!led.remote_values.is_on());
+  b.receive({0x011E0000 | ITEM, true, false, 8, {COMMAND_ON, STORAGE_VOID, SUFFIX_CMD, 0}});
+  assert(led.remote_values.is_on() && rgb_out(led.remote_values.get_green()) == 255);
+  // A pure RGB target ignores the white byte: black RGB switches it off.
+  b.hub.register_local_rgb(5, &led, false);
+  b.receive({0x011E0000 | (5 << 6 | 63), true, false, 8,
+             {COMMAND_RGB, STORAGE_RGBW, SUFFIX_RGB, 0, 0, 0, 0, 255}});
+  assert(!led.remote_values.is_on());
+}
 #endif
 
 int main() {
@@ -396,9 +551,12 @@ int main() {
   test_discovery();
   test_liveness();
   test_traffic();
+  test_owned_items();
   test_sensor_and_toggle();
+  test_events_and_report_status();
 #ifdef USE_LIGHT
   test_master_rgb();
+  test_master_rgbw();
 #endif
   std::puts("PASS: LightHub gateway with simulated CAN and clock");
 }

@@ -30,6 +30,20 @@ lighthub:
   id: lh_bus
   canbus_id: can_bus
   controller_id: 12
+  discovery_mac: "02:00:00:00:01:12"
+  local_items:
+    - {item_id: 1, switch_id: bench_output}
+    - {item_id: 2, binary_sensor_id: bench_input}
+    - {item_id: 3, number_id: bench_number, value_type: tens}
+    - item_id: 4
+      on_command:
+        - lambda: ESP_LOGI("bench", "Fan cmd=%u", x.cmdCode);
+  on_discovery:
+    - lambda: ESP_LOGI("bench", "Assignment ID=%u CRC=%04x", x.controller_id, x.config_crc);
+  on_metric:
+    - lambda: ESP_LOGI("bench", "Metric %u=%u", x.metric_id, unsigned(x.value));
+  on_capabilities:
+    - lambda: ESP_LOGI("bench", "Protocol %u.%u", x.major, x.minor);
   status_timeout: 120s
   heartbeat_interval: 30s
   devices:
@@ -69,6 +83,16 @@ lighthub:
     - lambda: ESP_LOGW("bench", "Rejected %u/%u", controller_id, item_id);
 
 switch:
+  - platform: template
+    id: bench_output
+    internal: true
+    lambda: |-
+      if (!id(bench_input).has_state()) return {};
+      return id(bench_input).state;
+    turn_on_action:
+      - binary_sensor.template.publish: {id: bench_input, state: true}
+    turn_off_action:
+      - binary_sensor.template.publish: {id: bench_input, state: false}
   - platform: lighthub
     id: hall_light
     name: Hall light
@@ -89,6 +113,15 @@ sensor:
     value_type: tens
 
 binary_sensor:
+  - platform: template
+    id: bench_input
+    internal: true
+    on_state:
+      - lighthub.report_status:
+          lighthub_id: lh_bus
+          item_id: 4
+          command: !lambda "return x ? 16 : 18;"
+          suffix: fan
   - platform: lighthub
     name: Hall motion
     lighthub_id: lh_bus
@@ -116,6 +149,14 @@ light:
     default_transition_length: 0s
 
 number:
+  - platform: template
+    id: bench_number
+    internal: true
+    min_value: 5
+    max_value: 35
+    step: 0.5
+    set_action:
+      - lambda: id(bench_number).publish_state(x);
   - platform: lighthub
     name: Hall thermostat setpoint
     require_fresh_status: true

@@ -1,0 +1,15 @@
+substitutions:
+  remote_id: "21"
+  relay_id: "1"
+  relay_name: Test relay
+  components_path: ../components
+  button_x: "146"
+  button_width: "268"
+  button_height: "120"
+  feedback_y: "94"
+  panel_font: montserrat_28
+
+packages:
+  hardware: !include ../packages/waveshare-43b.yaml
+  radio: !include ../packages/pi-unicast.yaml
+  relay_panel: !include ../packages/panel-relay.yaml

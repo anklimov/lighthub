@@ -16,6 +16,10 @@ template<typename... Ts> class SendCommandAction final : public Action<Ts...> {
   TEMPLATABLE_VALUE(uint32_t, command)
   TEMPLATABLE_VALUE(uint32_t, arg_type)
   TEMPLATABLE_VALUE(uint32_t, parameter)
+  void set_extensions(uint8_t effect, uint8_t param) {
+    this->effect_ = effect;
+    this->param_ = param;
+  }
 
   void set_parent(LighthubComponent *parent) { this->parent_ = parent; }
 
@@ -25,10 +29,11 @@ template<typename... Ts> class SendCommandAction final : public Action<Ts...> {
     }
     this->parent_->send_command(this->controller_id_.value(x...), this->item_id_.value(x...),
                                 this->subitem_.value(x...), this->suffix_.value(x...), this->command_.value(x...),
-                                this->arg_type_.value(x...), this->parameter_.value(x...));
+                                this->arg_type_.value(x...), this->parameter_.value(x...), this->effect_, this->param_);
   }
 
  protected:
+  uint8_t effect_{0}, param_{0};
   LighthubComponent *parent_{nullptr};
 };
 

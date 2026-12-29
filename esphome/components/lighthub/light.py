@@ -25,6 +25,7 @@ CONFIG_SCHEMA = (
             cv.GenerateID(CONF_OUTPUT_ID): cv.declare_id(LighthubLight),
             # Protocol values are raw 0..255 RGB; no local LED gamma is assumed.
             cv.Optional(CONF_GAMMA_CORRECT, default=1.0): cv.positive_float,
+            cv.Optional("rgbw", default=False): cv.boolean,
         }
     )
     .extend(ITEM_COMMON_SCHEMA)
@@ -40,6 +41,7 @@ CONFIG_SCHEMA = (
 
 async def to_code(config: ConfigType) -> None:
     var = cg.new_Pvariable(config[CONF_OUTPUT_ID])
+    cg.add(var.set_rgbw(config["rgbw"]))
     await light.register_light(var, config)
     await cg.register_component(var, config)
     await setup_lighthub_item(var, config)

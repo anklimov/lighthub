@@ -7,6 +7,27 @@ ESP32-S3. Проверяет только upstream Packet Interface. Нет CAN,
 нагрузкой, Wi-Fi AP, `lighthub` или согласованного формата радиокадра.
 Сборка проверена на ESPHome 2026.12.2, двусторонний обмен ещё предстоит проверить.
 
+## Профиль LightHub над PI · лабораторный стенд
+
+`components/lighthub/lighthub_frame.h` кодирует кандидатный конверт v1
+(`LH`, версия 1, флаг RTR, ID LE, DLC, hop, данные) и сверен с
+`tests/reference_codec.py`. `components/lighthub/radio.cpp` использует
+`packet_interface` без собственной криптографии/надёжности:
+
+- `tests/radio-only.yaml` — endpoint без CAN: один unicast-пир,
+  `targets`/`subscriptions`, локальные item, `discovery_mac`, без AP.
+- `tests/dual-gateway.yaml` — CAN + ESP-NOW, один мост, `lookup_mac` на
+  шлюзе, публикация статуса пира в CAN (`publish_to_can`).
+- `packages/pi-unicast.yaml` — общий unicast PI-стек с XXTEA, rolling
+  code, HDLC и session; `packages/panel-radio-base.yaml` — Waveshare без
+  CAN-драйвера; `tests/panel-rf.yaml` и `tests/panel-dual.yaml` — панель
+  и панель-мост.
+
+Контракт не заморожен: PI-стенд с двумя платами и матрица
+[ROUTING_TESTS](tests/ROUTING_TESTS.md) ещё не пройдены. Ограничения
+использования PI (общий буфер, session buffer swap) требуют проверки
+на реальной паре до закрепления версии.
+
 1. Определить фактические STA MAC плат A и B. Записать общий случайный ключ
    стенда в `esphome/tests/secrets.yaml` под именем `lighthub_bench_key`.
    Не включать этот файл в репозиторий. Приведённые MAC — примеры.

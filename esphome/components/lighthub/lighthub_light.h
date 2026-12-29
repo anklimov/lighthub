@@ -18,10 +18,11 @@ namespace esphome::lighthub {
 class LighthubLight final : public light::LightOutput, public Component, public LighthubItemListener {
  public:
   void set_send_suffix(uint8_t suffix) { this->send_suffix_ = suffix; }
+  void set_rgbw(bool enabled) { this->rgbw_ = enabled; }
 
   light::LightTraits get_traits() override {
     light::LightTraits traits;
-    traits.set_supported_color_modes({light::ColorMode::RGB});
+    traits.set_supported_color_modes({this->rgbw_ ? light::ColorMode::RGB_WHITE : light::ColorMode::RGB});
     return traits;
   }
 
@@ -52,19 +53,24 @@ class LighthubLight final : public light::LightOutput, public Component, public 
       float rf = 0.0f;
       float gf = 0.0f;
       float bf = 0.0f;
-      state->current_values_as_rgb(&rf, &gf, &bf);
+      float wf = 0.0f;
+      if (this->rgbw_)
+        state->current_values_as_rgbw(&rf, &gf, &bf, &wf);
+      else
+        state->current_values_as_rgb(&rf, &gf, &bf);
       uint8_t red = to_byte_(rf);
       uint8_t green = to_byte_(gf);
       uint8_t blue = to_byte_(bf);
       // LightHub CMD_ON on a black RGB channel selects white. Match that default
       // when HA asks to turn on without an explicit color.
-      if (red == 0 && green == 0 && blue == 0) {
+      const uint32_t white = to_byte_(wf);
+      if (red == 0 && green == 0 && blue == 0 && !white) {
         red = green = blue = 255;
       }
       queued = this->can_write_() &&
                this->parent_->send_command(this->controller_id_, this->item_id_, this->subitem_,
-                                           this->send_suffix_, COMMAND_RGB, STORAGE_RGB,
-                                           encode_rgb_value(red, green, blue));
+                                            this->send_suffix_, COMMAND_RGB, this->rgbw_ ? STORAGE_RGBW : STORAGE_RGB,
+                                            encode_rgb_value(red, green, blue) | (white << 24));
     } else {
       queued = this->can_write_() &&
                this->parent_->send_command(this->controller_id_, this->item_id_, this->subitem_, SUFFIX_CMD,
@@ -89,8 +95,10 @@ class LighthubLight final : public light::LightOutput, public Component, public 
   }
 
   light::LightColorValues confirmed_values_() const {
-    return light::LightColorValues(light::ColorMode::RGB, this->on_ ? 1.0f : 0.0f, 1.0f, 1.0f,
-                                   this->red_ / 255.0f, this->green_ / 255.0f, this->blue_ / 255.0f, 1.0f, 0.0f,
+    const auto mode = this->rgbw_ ? light::ColorMode::RGB_WHITE : light::ColorMode::RGB;
+    return light::LightColorValues(mode, this->on_ ? 1.0f : 0.0f, 1.0f, 1.0f,
+                                   this->red_ / 255.0f, this->green_ / 255.0f, this->blue_ / 255.0f,
+                                   this->white_ / 255.0f, 0.0f,
                                    1.0f, 1.0f);
   }
 
@@ -109,8 +117,12 @@ class LighthubLight final : public light::LightOutput, public Component, public 
     uint8_t red = 0;
     uint8_t green = 0;
     uint8_t blue = 0;
-    const bool has_color = decode_rgb_value(event.arg_type, event.parameter, red, green, blue) ||
-                           decode_hsv255_value(event.arg_type, event.parameter, red, green, blue);
+    bool has_color = decode_rgb_value(event.arg_type, event.parameter, red, green, blue) ||
+                     decode_hsv255_value(event.arg_type, event.parameter, red, green, blue);
+    if (event.arg_type == STORAGE_HS) {
+      const uint8_t level = std::max({this->red_, this->green_, this->blue_});
+      has_color = decode_hsv255_value(STORAGE_HSV255, (event.parameter & 0xFFFFFF00U) | level, red, green, blue);
+    }
     if (!has_state && !has_color) {
       return false;
     }
@@ -121,15 +133,16 @@ class LighthubLight final : public light::LightOutput, public Component, public 
       this->red_ = red;
       this->green_ = green;
       this->blue_ = blue;
+      this->white_ = this->rgbw_ && event.arg_type == STORAGE_RGBW ? event.parameter >> 24 : 0;
       if (!has_state) {
         if (event.command == COMMAND_RGB || event.command == COMMAND_HSV) {
           this->on_ = true;
         } else if (event.command == COMMAND_VOID) {
-          this->on_ = red != 0 || green != 0 || blue != 0;
+          this->on_ = red != 0 || green != 0 || blue != 0 || this->white_ != 0;
         }
       }
     }
-    if (this->on_ && this->red_ == 0 && this->green_ == 0 && this->blue_ == 0 && event.command == COMMAND_ON) {
+    if (this->on_ && !this->white_ && !this->red_ && !this->green_ && !this->blue_ && event.command == COMMAND_ON) {
       this->red_ = this->green_ = this->blue_ = 255;
     }
     if (this->state_ != nullptr) {
@@ -148,6 +161,8 @@ class LighthubLight final : public light::LightOutput, public Component, public 
   uint8_t red_{255};
   uint8_t green_{255};
   uint8_t blue_{255};
+  uint8_t white_{0};
+  bool rgbw_{false};
   bool on_{false};
   bool confirmed_valid_{false};
   bool pending_apply_{false};

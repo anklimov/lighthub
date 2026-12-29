@@ -9,16 +9,6 @@
 
 namespace esphome::lighthub {
 
-/** Interpretation requested by an entity for scalar itemCmd values. */
-enum NumericType : uint8_t {
-  VALUE_AUTO = 0,
-  VALUE_TENS = 1,
-  VALUE_FLOAT = 2,
-  VALUE_INT32 = 3,
-  VALUE_UINT32 = 4,
-  VALUE_PERCENTS255 = 5,
-};
-
 inline bool decode_numeric_value(uint8_t arg_type, uint32_t parameter, NumericType type, float &out) {
   bool type_matches = false;
   switch (type) {
@@ -31,6 +21,12 @@ inline bool decode_numeric_value(uint8_t arg_type, uint32_t parameter, NumericTy
     case VALUE_FLOAT:
       type_matches =
           arg_type == STORAGE_FLOAT || arg_type == STORAGE_FLOAT_CELSIUS || arg_type == STORAGE_FLOAT_FARENHEIT;
+      break;
+    case VALUE_CELSIUS:
+      type_matches = arg_type == STORAGE_FLOAT_CELSIUS;
+      break;
+    case VALUE_FAHRENHEIT:
+      type_matches = arg_type == STORAGE_FLOAT_FARENHEIT;
       break;
     case VALUE_INT32:
       type_matches = arg_type == STORAGE_INT32;
@@ -64,7 +60,10 @@ inline bool encode_numeric_value(NumericType type, float value, uint8_t &arg_typ
       return true;
     }
     case VALUE_FLOAT:
-      arg_type = STORAGE_FLOAT;
+    case VALUE_CELSIUS:
+    case VALUE_FAHRENHEIT:
+      arg_type = type == VALUE_CELSIUS ? STORAGE_FLOAT_CELSIUS :
+                 type == VALUE_FAHRENHEIT ? STORAGE_FLOAT_FARENHEIT : STORAGE_FLOAT;
       parameter = floatToBits(value);
       return true;
     case VALUE_INT32: {

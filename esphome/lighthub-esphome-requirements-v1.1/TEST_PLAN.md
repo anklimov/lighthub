@@ -1,5 +1,47 @@
 # Test plan
 
+## 30.12.2026 · CAN + радио-стенд
+
+Локальная сборка ESPHome 2026.12.2, ESP-IDF 6.1.1. Пути от `esphome/`.
+
+| Профиль | Проверка | Flash | Статическая RAM |
+|---|---|---:|---:|
+| `tests/can-only.yaml` · все платформы, локальные item и события | полная сборка PASS | 333254 | 27651 |
+| `tests/dual-gateway.yaml` · CAN + ESP-NOW gateway, без дисплея | полная сборка PASS | 725707 | 103507 |
+| `tests/radio-only.yaml` · ESP-NOW endpoint без CAN | полная сборка PASS | 716587 | 103447 |
+| `tests/panel-rf.yaml` · Waveshare панель только по радио | конфигурация и C++ codegen PASS | — | — |
+| `tests/panel-dual.yaml` · Waveshare панель + мост | конфигурация и C++ codegen PASS | — | — |
+| ESP32-S3 player/gateway (локально собранный YAML) | полная сборка PASS | 1589106 | 153054 |
+
+Примечание: для `panel-rf`/`panel-dual` в этой сессии проверены только
+конфигурация и генерация C++; полные бинарные сборки панелей не
+пересобирались после последних изменений (предыдущая полная сборка панели
+проходила на той же базе).
+Радиостенды требуют `tests/secrets.yaml` с `lighthub_bench_key` (в git не
+входит). Host-тесты `tests/test_gateway.cpp` (с `USE_LIGHT` и без),
+`tests/test_radio.cpp` (dual и radio-only) прошли под ASan/UBSan:
+проверены CAN-кадры, capability/query, локальные item, RGB/RGBW, типизированные
+события, PI-конверт, hop, маршрутизация, конфликт MAC/ID, потеря сессии,
+повторные `TOGGLE` и переполнение очереди. Это симуляция, не замена реальным
+платам.
+
+## 30.12.2026 · CAN + радио-стенд — ручной прогон
+
+1. Две ESP32-S3: `radio-only.yaml` (MAC узла 32) и `dual-gateway.yaml`
+   (MAC узла 31, CAN-шина). Взаимно указать `peer_mac`, задать общий канал 6,
+   разные ключи на каждую сторону, без Wi-Fi AP.
+2. Убедиться в логе: `PI peer session up`, `Master confirmed ID ...` на
+   endpoint, статус температуры 32:2 доходит до CAN-мастера и MQTT
+   (`/val`). Отправить `TOGGLE` с мастера на 32:4 — на endpoint меняется
+   `bench_switch`, статус ON/OFF возвращается на CAN; проверить один кадр,
+   отсутствие эха и повторов.
+3. Повторить при потере пакетов, перезагрузке endpoint, неверном ключе и
+   отключении CAN на шлюзе (команды на радио-узел не должны уходить в CAN).
+4. Повторить с `tests/panel-rf.yaml` и `tests/panel-dual.yaml` на Waveshare
+   (CAN-реле 21:1): касание → команда → статус → LVGL; журнал
+   `session connected`, без сетевых зависимостей.
+
+
 [Панель ESPHome + LVGL по CAN, PT01–PT08](tests/PANEL_TESTS.md) — самостоятельный
 стенд CAN-only. Его можно проводить до реализации радио.
 

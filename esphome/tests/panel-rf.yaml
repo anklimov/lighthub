@@ -1,0 +1,17 @@
+# Waveshare panel, no CAN driver. Only after the unloaded PI bench.
+substitutions:
+  peer_mac: "02:00:00:00:00:31"
+
+packages:
+  panel: !include panel-radio-base.yaml
+
+esphome:
+  name: lh-panel-rf
+
+lighthub:
+  controller_id: 32
+  radio_peers:
+    - packet_interface_id: unicast_pi
+      controller_id: 31
+      targets: ["${remote_id}"]
+      subscriptions: ["${remote_id}"]

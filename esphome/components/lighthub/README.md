@@ -11,7 +11,8 @@ Target: **ESPHome 2026.12.2**. Wire contract: **LightHub protocol 1.1**
 
 ## Implemented scope
 
-CAN-only command/status gateway and native ESPHome entities:
+CAN-only command/status gateway, native ESPHome entities, an experimental
+ESP-NOW-only endpoint and a single CAN↔ESP-NOW dual gateway:
 
 - receives legacy 8-byte `itemCommand` status reports (status=1) and delivers
   them to explicitly mapped entities;
@@ -20,16 +21,26 @@ CAN-only command/status gateway and native ESPHome entities:
   `CAP_ITEM_QUERY`; no RTR fallback and no invented status query;
 - handles `capabilities` requests directed to the local controller ID and
   caches remote capability responses in a bounded table;
-- sends `UpTime` heartbeat metric when a local `controller_id` is configured;
+- sends `UpTime` (CAN, and `FreeHeap` on ESP32) heartbeat metrics when a local
+  `controller_id` is configured;
+- announces its own `discovery_mac` to the master as ESPHome target profile 2
+  on boot/bus recovery and every 5 minutes, correlates the reply with
+  `controller_id`/config CRC and latches a mismatch; a matching reply refreshes
+  local statuses once;
 - monitors configured devices passively, observes discovery, uptime, heap,
   maintenance modes and address conflicts; schedules bounded status refreshes;
+- exports typed hooks for discovery, metrics, capabilities, device lifecycle
+  including radio sessions, local item commands and explicit status reports;
 - rejects RTR, standard IDs, reserved identifier bits, malformed lengths and
   broadcasts for commands/query.
 
-Not implemented in this stage: ESP-NOW/Packet Interface, dual gateway,
-streaming/config transfer, active address assignment, general LightHub item host,
-OTA/admin/raw actions, command-execution acknowledgement. See
-[implementation plan](../../lighthub-esphome-requirements-v1.1/IMPLEMENTATION_BASELINE.md).
+The radio part uses the candidate v1 application envelope over the upstream
+ESPHome `packet_interface` (unicast ESP-NOW, XXTEA + rolling code, HDLC
+reliability, session). It is a laboratory profile: the wire contract is not
+frozen and has not yet been interoperated with LightHub firmware. Config/OTA
+streaming, active address assignment, general LightHub item host,
+OTA/admin/raw actions and command-execution acknowledgement are not implemented.
+See [implementation plan](../../lighthub-esphome-requirements-v1.1/IMPLEMENTATION_BASELINE.md).
 
 ## YAML
 
@@ -120,7 +131,9 @@ CAN does not authenticate senders. A request has no device ID; eight slots
 match requests to replies by MAC for 5 s. The response subject is the full
 configuration CRC. An unknown extension is not proof of application mode.
 Known boot/recovery blocks commands and reads until an explicit app lookup
-and matching assignment. The component never answers discovery.
+and matching assignment. The component never answers another peer's lookup;
+with `discovery_mac` configured it sends its own request (ESPHome target 2)
+and matches the master's reply within 5 s.
 
 `device_timeout` defaults to 90 s; choose at least three heartbeat periods.
 Activity and channel state have independent clocks. A drop in `UpTime`,
@@ -295,6 +308,114 @@ after a bus failure. Sensor and light item IDs must be unique on this node.
    target and its next status separately. No action on release, hold, startup,
    stale status, or a blocked route. No HA or Wi-Fi required for the press.
 
+## Local items beyond RGB
+
+`local_items` maps an ESPHome entity to a root item owned by this
+`controller_id`; item IDs must be unique per node, and every item accepts
+targeted `itemQuery` suffix `0`/`cmd`/`set` when data is available:
+
+| Entity key | Published status | Accepted addressed command |
+|---|---|---|
+| `sensor_id` + `value_type` | `CMD_VOID`, `S_VAL`, encoded scalar (`float` default) | — |
+| `binary_sensor_id` | ON/OFF command, no packet until it has state | — |
+| `switch_id` | ON/OFF command on state changes | `ON`/`OFF`/`TOGGLE`, suffix `none`/`cmd` |
+| `number_id` + `value_type` | current value, `S_SET` | `CMD_VOID`, `S_SET`, scalar within entity range |
+| `light_id` (+ `rgbw: true`) | ON/OFF + `ST_HSV255` (or `ST_RGBW` with white) | see RGB section; RGBW accepts `ST_RGBW`, `ST_RGB`, `ST_HS`, `ST_HSV255`, numeric brightness |
+| `on_command` automation | `lighthub.report_status` action; no automatic state | target item callback receives the payload |
+
+Sensor samples are published only for finite post-filter values, without replay
+after bus failures. `rgbw: true` also requires `rgbw: true` on the observed
+`light` platform so incoming RGBW status updates include white. For command-only
+items register the item and call the `lighthub.report_status` action:
+
+```yaml
+lighthub:
+  local_items:
+    - item_id: 4
+      on_command:
+        - if:
+            condition:
+              lambda: return x.cmdCode == 4;
+            then: {script.execute: fan_toggle}
+
+# automation action
+- lighthub.report_status:
+    lighthub_id: lh_bus
+    item_id: 4
+    command: on
+    suffix: cmd
+```
+
+`report_status` validates the item is registered, the command/storage types
+are sane, and floats are finite.
+
+Typed hooks (all payloads are copies; no borrowed packet memory):
+
+- `on_discovery` → `x.mac`, optional `id`/`controller_id`, `config_crc`,
+  `extended`, `profile` for lookup requests/replies;
+- `on_metric` → `controller_id`, `metric_id`, `value`;
+- `on_capabilities` → `controller_id`, `major`, `minor`, `flags`;
+- `on_radio_connected` / `on_radio_disconnected` → `controller_id`;
+- `on_command` on a local item → `x` as `ItemCommandPayload`.
+
+## Radio endpoint and single dual gateway
+
+The radio profile runs over ESPHome's triangular `packet_interface` stack;
+the component never implements cryptography, reliability or sessions itself.
+A CI fixture and a pair of bench configurations live in `tests/`:
+
+```yaml
+espnow:
+  channel: 6
+  auto_add_peer: false
+  peers: ["02:00:00:00:00:31"]
+
+packet_interface:
+  - platform: espnow
+    id: unicast_pi
+    peer_address: "02:00:00:00:00:31"
+    encryption: {key: !secret lighthub_bench_key, rolling_code_enable: true}
+    reliability: {type: hdlc}
+    session:
+
+lighthub:
+  id: lh_bus
+  controller_id: 32
+  discovery_mac: "02:00:00:00:01:32"   # optional local discovery identity
+  radio_peers:
+    - packet_interface_id: unicast_pi
+      controller_id: 31                # logical CAN ID of the peer/gateway
+      targets: [31]                    # devices this node may command over radio
+      subscriptions: [31]              # devices whose status reports it accepts
+      allow_downlink: true
+```
+
+- Without `canbus_id` the component is an ESP-NOW-only endpoint: exactly one
+  `radio_peers` entry, no CAN. With `canbus_id` it is a dual gateway and must
+  be the only gateway on that CAN segment.
+- Every peer uses unicast ESP-NOW with XXTEA, rolling code, HDLC and session,
+  `espnow.auto_add_peer: false`, its own MAC and key; envelope is the 18-byte
+  candidate v1 (`lighthub_frame.h`), checked against `reference_codec.py`.
+- Radio → CAN publishes a peer's own status only when `publish_to_can: true`
+  and the frame has `hop=1`; CAN → radio forwards only configured
+  `subscriptions` for status and `targets` for commands, with one residue-free
+  TX per transport, never RF-to-RF and never back to the same transport.
+- `lookup_mac` on a peer pins the logical MAC expected in gateway lookup
+  requests; replies are matched to pending requests by MAC for 5 s and a
+  mismatch latches a conflict. MAC-pinned `devices` are rejected on an
+  endpoint. Commands never fall back to CAN when radio is unavailable.
+- Per-peer RX queue is four frames, one packet processed per loop, entries
+  older than 250 ms are dropped and counted. Session reset invalidates device
+  and item state; no cached item status is replayed.
+- Upstream `packet_interface` currently gives `send_to_interface()` a single
+  in/out buffer and its session layer swaps buffers; this profile must be
+  stress-tested against the pinned ESPHome release before deployment.
+
+Compile fixtures: `tests/radio-only.yaml` (endpoint), `tests/dual-gateway.yaml`
+(no display), `tests/panel-rf.yaml` (Waveshare panel without CAN) and
+`tests/panel-dual.yaml` (Waveshare panel + bridge). `tests/radio-base.yaml`
+defines the sensor/peer test pair.
+
 ## Actions
 
 Actions submit work synchronously. `refresh` schedules reads in the component
@@ -328,11 +449,15 @@ api:
 - `lighthub.request_status`: sends `itemQuery` only if cached capabilities
   advertise `CAP_ITEM_QUERY`; immediately refuses unknown/unsupported peers.
 - `lighthub.send_command`: sends legacy itemCommand; target 0 (broadcast) is
-  refused. Optional `suffix` (default `cmd`), `arg_type` (0..11),
-  `parameter` (raw uint32 bits), and `command` name/int.
+  refused. Optional `suffix` (default `cmd`), `arg_type` (0..11 or storage
+  name), `parameter` (raw uint32 bits), `cmd_effect`/`cmd_param` (reserved
+  bytes, default 0), and `command` name/int.
+- `lighthub.report_status`: publishes a validated status for a registered
+  local command item (`item_id`, `command`, `arg_type`, `parameter`,
+  `cmd_effect`, `cmd_param`, `suffix` default `none`).
 - `lighthub.set_value`: encodes a templatable numeric value with explicit
-  `value_type` (`tens`, `float`, `int32`, `uint32`, `percents255`) and sends
-  it with `COMMAND_VOID`, default suffix `set`.
+  `value_type` (`tens`, `float`, `celsius`, `fahrenheit`, `int32`, `uint32`,
+  `percents255`) and sends it with `COMMAND_VOID`, default suffix `set`.
 
 No action retry or external application ACK is added. Repeated TOGGLE and
 repeated identical status frames are delivered without fingerprint dedupe.
@@ -348,20 +473,36 @@ clang++ -std=c++11 -Wall -Wextra -Werror \
   protocol/tests/test_protocol.cpp -o /tmp/lh_protocol_test
 /tmp/lh_protocol_test
 python3 protocol/tests/test_protocol.py
-clang++ -std=c++17 -DUSE_LIGHT -Wall -Wextra -Werror -Iesphome/tests/host \
-  -Iesphome/components/lighthub esphome/tests/test_gateway.cpp \
-  esphome/components/lighthub/lighthub.cpp -o /tmp/lh_gateway_test
+clang++ -std=c++17 -DUSE_LIGHT -Wall -Wextra -Werror -fsanitize=address,undefined \
+  -Iesphome/tests/host -Iesphome/components/lighthub \
+  esphome/tests/test_gateway.cpp esphome/components/lighthub/lighthub.cpp \
+  -o /tmp/lh_gateway_test
 /tmp/lh_gateway_test
+clang++ -std=c++17 -DUSE_LIGHTHUB_RADIO -Wall -Wextra -Werror \
+  -fsanitize=address,undefined -Iesphome/tests/host -Iesphome/components/lighthub \
+  esphome/tests/test_radio.cpp esphome/components/lighthub/lighthub.cpp \
+  esphome/components/lighthub/radio.cpp -o /tmp/lh_radio_test
+/tmp/lh_radio_test
+clang++ -std=c++17 -DUSE_LIGHTHUB_RADIO -DLIGHTHUB_RADIO_ONLY -Wall -Wextra -Werror \
+  -fsanitize=address,undefined -Iesphome/tests/host -Iesphome/components/lighthub \
+  esphome/tests/test_radio.cpp esphome/components/lighthub/lighthub.cpp \
+  esphome/components/lighthub/radio.cpp -o /tmp/lh_endpoint_test
+/tmp/lh_endpoint_test
 
-# ESPHome 2026.12.2
+# ESPHome 2026.12.2 (tests/secrets.yaml is required for radio fixtures)
 esphome config esphome/tests/can-only.yaml
-esphome compile esphome/tests/can-only.yaml
-esphome compile esphome/lighthub-panel.yaml esphome/tests/panel-can.yaml
-# RGB light platform is also compiled by the ESP32-S3 player/gateway bench.
+esphome compile esphome/tests/can-only.yaml esphome/lighthub-panel.yaml \
+  esphome/tests/panel-can.yaml esphome/tests/radio-only.yaml \
+  esphome/tests/dual-gateway.yaml esphome/tests/panel-rf.yaml \
+  esphome/tests/panel-dual.yaml
 
 ~/.platformio/penv/bin/pio run -e esp32-wifi -e lighthub21 -e stm32-noip
 ```
 
-Current evidence: host vectors PASS, ESPHome YAML validation PASS, ESP32/IDF
-compile PASS, LightHub ESP32/DUE/STM32 firmware builds PASS. No hardware CAN
-captures or bus tests were run in this environment.
+Current evidence: host vectors PASS (CAN gateway with/without `USE_LIGHT`,
+radio dual gateway and radio-only endpoint, ASan/UBSan), ESPHome 2026.12.2
+YAML validation and ESP-IDF 6.1.1 compiles PASS for all compile fixtures,
+ESP32-S3 player build PASS. The wireless bench has not been run on two
+physical boards yet and no interoperable LightHub radio peer exists yet; CAN
+hardware checks were limited to the ESP32-S3 master bench. See
+[test plan](../../lighthub-esphome-requirements-v1.1/TEST_PLAN.md).
