@@ -112,24 +112,19 @@ inline uint32_t encode_rgb_value(uint8_t red, uint8_t green, uint8_t blue) {
   return static_cast<uint32_t>(blue) | (static_cast<uint32_t>(green) << 8) | (static_cast<uint32_t>(red) << 16);
 }
 
-/** Legacy ST_HSV255 parameter: v byte0, s byte1, h9/colorTemp7 in bytes 2..3. */
-inline bool decode_hsv255_value(uint8_t arg_type, uint32_t parameter, uint8_t &red, uint8_t &green, uint8_t &blue) {
-  if (arg_type != STORAGE_HSV255) {
-    return false;
-  }
-  const uint8_t value = static_cast<uint8_t>(parameter & 0xFFU);
+/** ST_HS / ST_HSV255 share s in byte 1 and h9/colorTemp7 in bytes 2..3.
+ * Keep chroma separate from brightness: ESPHome normalizes RGB to a peak of 1. */
+inline bool decode_hs_color(uint32_t parameter, float &red, float &green, float &blue) {
   const uint8_t saturation = static_cast<uint8_t>((parameter >> 8) & 0xFFU);
   const uint16_t hue = static_cast<uint16_t>((parameter >> 16) & 0x1FFU);
   if (saturation > 100 || hue > 365) {
     return false;
   }
-  const float s = static_cast<float>(saturation) / 100.0f;
-  const float v = static_cast<float>(value);
+  const float c = static_cast<float>(saturation) / 100.0f;
   const float sector = static_cast<float>(hue % 360) / 60.0f;
-  const float c = v * s;
   const int index = static_cast<int>(sector) % 6;
   const float x = c * (1.0f - std::fabs(std::fmod(sector, 2.0f) - 1.0f));
-  const float m = v - c;
+  const float m = 1.0f - c;
   float rf = 0.0f;
   float gf = 0.0f;
   float bf = 0.0f;
@@ -141,10 +136,41 @@ inline bool decode_hsv255_value(uint8_t arg_type, uint32_t parameter, uint8_t &r
     case 4: rf = x; bf = c; break;
     default: rf = c; bf = x; break;
   }
-  red = static_cast<uint8_t>(std::lround(rf + m));
-  green = static_cast<uint8_t>(std::lround(gf + m));
-  blue = static_cast<uint8_t>(std::lround(bf + m));
+  red = rf + m;
+  green = gf + m;
+  blue = bf + m;
   return true;
+}
+
+inline bool decode_hsv255_value(uint8_t arg_type, uint32_t parameter, uint8_t &red, uint8_t &green, uint8_t &blue) {
+  float r, g, b;
+  if (arg_type != STORAGE_HSV255 || !decode_hs_color(parameter, r, g, b))
+    return false;
+  const uint8_t value = static_cast<uint8_t>(parameter);
+  red = static_cast<uint8_t>(std::lround(r * value));
+  green = static_cast<uint8_t>(std::lround(g * value));
+  blue = static_cast<uint8_t>(std::lround(b * value));
+  return true;
+}
+
+/** Encode the light's normalized RGB and effective level without quantizing dim colors first. */
+inline uint32_t encode_hsv255_value(float red, float green, float blue, float level) {
+  const float peak = std::fmax(red, std::fmax(green, blue));
+  const float delta = peak - std::fmin(red, std::fmin(green, blue));
+  uint32_t hue = 0;
+  uint32_t saturation = 0;
+  if (delta > 0) {
+    float sector;
+    if (peak == red)
+      sector = (green - blue) / delta;
+    else if (peak == green)
+      sector = 2.0f + (blue - red) / delta;
+    else
+      sector = 4.0f + (red - green) / delta;
+    hue = (std::lround(sector * 60.0f) + 360) % 360;
+    saturation = std::lround(delta * 100.0f / peak);
+  }
+  return (hue << 16) | (saturation << 8) | static_cast<uint32_t>(std::lround(peak * level * 255.0f));
 }
 
 inline bool command_to_bool(uint8_t command, bool &state) {

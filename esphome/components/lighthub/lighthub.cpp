@@ -1,6 +1,7 @@
 #include "lighthub.h"
 #include "lighthub_entity.h"
 
+#include <algorithm>
 #include <cinttypes>
 #include <cmath>
 #include <cstring>
@@ -511,8 +512,7 @@ bool LighthubComponent::is_local_command_target_(const CanIdentifier &id) const 
   return item != 0 && subitem == 63 && this->find_local_rgb_(item) != nullptr;
 }
 
-bool LighthubComponent::send_local_rgb_status_(uint16_t item_id, uint8_t command, uint8_t red, uint8_t green,
-                                                uint8_t blue) {
+bool LighthubComponent::send_local_rgb_status_(uint16_t item_id, bool on, uint32_t hsv) {
   if (this->controller_id_ == 0 || item_id == 0) {
     return false;
   }
@@ -521,10 +521,12 @@ bool LighthubComponent::send_local_rgb_status_(uint16_t item_id, uint8_t command
     return false;
   }
   ItemCommandPayload status{};
-  status.cmdCode = command;
-  status.argType = STORAGE_RGB;
+  // The legacy master publishes /cmd for ON/OFF and a CSV /set for ST_HSV255.
+  // CMD_RGB suppresses /cmd, and "RGB r,g,b" is ignored by Studio's HS templates.
+  status.cmdCode = on ? COMMAND_ON : COMMAND_OFF;
+  status.argType = STORAGE_HSV255;
   status.suffixCode = SUFFIX_NONE;
-  status.parameter = encode_rgb_value(red, green, blue);
+  status.parameter = hsv;
   uint8_t data[8];
   if (!encodeItemCommand(status, data)) {
     return false;
@@ -541,55 +543,61 @@ void LighthubComponent::handle_local_command_(LocalRgbItem &item, const ItemComm
   if (item.light == nullptr) {
     return;
   }
-  uint8_t red = 0;
-  uint8_t green = 0;
-  uint8_t blue = 0;
-  bool has_color = decode_rgb_value(payload.argType, payload.parameter, red, green, blue);
-  if (!has_color) {
-    has_color = decode_hsv255_value(payload.argType, payload.parameter, red, green, blue);
-  }
+  ESP_LOGD(TAG, "Local RGB item %u: suffix=%u cmd=%u type=%u raw=0x%08" PRIX32,
+           item.item_id, payload.suffixCode, payload.cmdCode, payload.argType, payload.parameter);
   auto *state = item.light;
-  const auto &current = state->remote_values;
-  bool on = current.is_on();
-  if (!has_color) {
-    red = static_cast<uint8_t>(std::lround(current.get_red() * 255.0f));
-    green = static_cast<uint8_t>(std::lround(current.get_green() * 255.0f));
-    blue = static_cast<uint8_t>(std::lround(current.get_blue() * 255.0f));
-  }
-
-  bool has_command = true;
-  bool state_known = false;
+  bool on = true;
+  bool supported = true;
+  int level = -1;  // A plain ON or HS update must preserve the previous /set brightness.
+  auto call = state->make_call();
   if (payload.cmdCode == COMMAND_OFF || payload.cmdCode == COMMAND_HALT || payload.cmdCode == COMMAND_XOFF) {
     on = false;
-    state_known = true;
-  } else if (command_to_bool(payload.cmdCode, on)) {
-    state_known = true;
   } else if (payload.cmdCode == COMMAND_TOGGLE) {
-    on = !current.is_on();
-    state_known = true;
-  } else if (has_color && (payload.cmdCode == COMMAND_RGB || payload.cmdCode == COMMAND_HSV ||
-                           payload.cmdCode == COMMAND_VOID)) {
-    on = true;
-    state_known = true;
+    on = !state->remote_values.is_on();
   } else {
-    has_command = false;
+    const bool power = payload.cmdCode == COMMAND_ON || payload.cmdCode == COMMAND_XON;
+    const bool color = payload.cmdCode == COMMAND_RGB || payload.cmdCode == COMMAND_HSV ||
+                       payload.cmdCode == COMMAND_VOID || power;
+    uint8_t r, g, b;
+    if (color && decode_rgb_value(payload.argType, payload.parameter, r, g, b)) {
+      level = std::max({r, g, b});
+      if (level > 0)
+        call.set_rgb(r / float(level), g / float(level), b / float(level));
+    } else if (color && (payload.argType == STORAGE_HS || payload.argType == STORAGE_HSV255)) {
+      float red, green, blue;
+      supported = decode_hs_color(payload.parameter, red, green, blue);
+      // The master sends H,S with an unused V byte. Only a full HSV sets brightness.
+      if (payload.argType == STORAGE_HSV255)
+        level = static_cast<uint8_t>(payload.parameter);
+      if (supported && level != 0)
+        call.set_rgb(red, green, blue);
+    } else if (payload.cmdCode == COMMAND_VOID && payload.suffixCode == SUFFIX_SET) {
+      float value;
+      supported = (payload.argType == STORAGE_INT32 || payload.argType == STORAGE_UINT32 ||
+                   payload.argType == STORAGE_PERCENTS255 || payload.argType == STORAGE_TENS ||
+                   payload.argType == STORAGE_FLOAT) &&
+                  decode_numeric_value(payload.argType, payload.parameter, VALUE_AUTO, value) &&
+                  value >= 0 && value <= 255;
+      if (supported)
+        level = std::lround(value);
+    } else {
+      supported = power;
+    }
   }
-  if (!has_command || (!state_known && !has_color)) {
+  if (!supported) {
     this->counters_.unsupported++;
+    ESP_LOGD(TAG, "Local RGB item %u: unsupported command or value", item.item_id);
     return;
   }
-  if (on && !has_color && red == 0 && green == 0 && blue == 0) {
-    red = green = blue = 255;
+  if (level > 0) {
+    call.set_color_brightness(1.0f);
+    call.set_brightness(level / 255.0f);
   }
-
-  auto call = state->make_call();
   call.set_transition_length(0);
-  call.set_state(on);
-  if (on) {
-    call.set_brightness_if_supported(1.0f);
-    call.set_rgb(red / 255.0f, green / 255.0f, blue / 255.0f);
-  }
+  call.set_state(on && level != 0);
   call.perform();
+  // A repeated ON/OFF can resynchronize a master that missed the previous state.
+  item.reported_valid = false;
 #else
   (void) item;
   (void) payload;
@@ -604,20 +612,18 @@ void LighthubComponent::poll_local_rgb_statuses_() {
     }
     const auto &values = item.light->remote_values;
     const bool on = values.is_on();
-    const uint8_t red = static_cast<uint8_t>(std::lround(values.get_red() * 255.0f));
-    const uint8_t green = static_cast<uint8_t>(std::lround(values.get_green() * 255.0f));
-    const uint8_t blue = static_cast<uint8_t>(std::lround(values.get_blue() * 255.0f));
-    if (item.reported_valid && item.reported_on == on && item.reported_red == red &&
-        item.reported_green == green && item.reported_blue == blue) {
+    const uint32_t hsv = encode_hsv255_value(values.get_red(), values.get_green(), values.get_blue(),
+                                            values.get_brightness() * values.get_color_brightness());
+    if (item.reported_valid && item.reported_on == on && item.reported_hsv == hsv) {
       continue;
     }
     // Report local state changes (boot, incoming command, local UI) once. No retry loop.
     item.reported_valid = true;
     item.reported_on = on;
-    item.reported_red = red;
-    item.reported_green = green;
-    item.reported_blue = blue;
-    if (!this->send_local_rgb_status_(item.item_id, on ? COMMAND_RGB : COMMAND_OFF, red, green, blue)) {
+    item.reported_hsv = hsv;
+    ESP_LOGD(TAG, "Local RGB item %u: %s HSV=%u,%u,%u", item.item_id, on ? "ON" : "OFF",
+             unsigned(hsv >> 16), unsigned((hsv >> 8) & 255), unsigned(hsv & 255));
+    if (!this->send_local_rgb_status_(item.item_id, on, hsv)) {
       ESP_LOGW(TAG, "Local RGB item %u: status was not queued", item.item_id);
     }
   }

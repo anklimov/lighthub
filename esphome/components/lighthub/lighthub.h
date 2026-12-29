@@ -185,16 +185,14 @@ class LighthubComponent : public Component {
     light::LightState *light;
     bool reported_valid{false};
     bool reported_on{false};
-    uint8_t reported_red{0};
-    uint8_t reported_green{0};
-    uint8_t reported_blue{0};
+    uint32_t reported_hsv{0};
   };
   void poll_local_rgb_statuses_();
   LocalRgbItem *find_local_rgb_(uint16_t item_id);
   const LocalRgbItem *find_local_rgb_(uint16_t item_id) const;
   bool is_local_command_target_(const CanIdentifier &id) const;
   void handle_local_command_(LocalRgbItem &item, const ItemCommandPayload &payload);
-  bool send_local_rgb_status_(uint16_t item_id, uint8_t command, uint8_t red, uint8_t green, uint8_t blue);
+  bool send_local_rgb_status_(uint16_t item_id, bool on, uint32_t hsv);
   DeviceInfo *find_device_(uint8_t device);
   bool blocked_(uint8_t device) const;
   void invalidate_(uint8_t device);

@@ -14,7 +14,7 @@
 
 namespace esphome::lighthub {
 
-/// Observed-state RGB light for a remote LightHub ST_RGB channel.
+/// Observed-state RGB light for a remote LightHub color channel.
 class LighthubLight final : public light::LightOutput, public Component, public LighthubItemListener {
  public:
   void set_send_suffix(uint8_t suffix) { this->send_suffix_ = suffix; }
@@ -109,7 +109,8 @@ class LighthubLight final : public light::LightOutput, public Component, public 
     uint8_t red = 0;
     uint8_t green = 0;
     uint8_t blue = 0;
-    const bool has_color = decode_rgb_value(event.arg_type, event.parameter, red, green, blue);
+    const bool has_color = decode_rgb_value(event.arg_type, event.parameter, red, green, blue) ||
+                           decode_hsv255_value(event.arg_type, event.parameter, red, green, blue);
     if (!has_state && !has_color) {
       return false;
     }
@@ -121,7 +122,7 @@ class LighthubLight final : public light::LightOutput, public Component, public 
       this->green_ = green;
       this->blue_ = blue;
       if (!has_state) {
-        if (event.command == COMMAND_RGB) {
+        if (event.command == COMMAND_RGB || event.command == COMMAND_HSV) {
           this->on_ = true;
         } else if (event.command == COMMAND_VOID) {
           this->on_ = red != 0 || green != 0 || blue != 0;

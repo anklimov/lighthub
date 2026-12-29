@@ -27,7 +27,7 @@ CAN-only command/status gateway and native ESPHome entities:
   broadcasts for commands/query.
 
 Not implemented in this stage: ESP-NOW/Packet Interface, dual gateway,
-streaming/config transfer, active address assignment, local LightHub item host,
+streaming/config transfer, active address assignment, general LightHub item host,
 OTA/admin/raw actions, command-execution acknowledgement. See
 [implementation plan](../../lighthub-esphome-requirements-v1.1/IMPLEMENTATION_BASELINE.md).
 
@@ -172,7 +172,7 @@ integers.
 | `binary_sensor` | command mapping, or numeric fallback when `value_type` is explicit | — |
 | `button` | — | configured `command`, default `toggle` |
 | `number` | scalar selected by required `value_type` | value with selected storage type, `COMMAND_VOID`, default compatibility suffix `set` |
-| `light` (RGB) | `ST_RGB`/`ST_RGBW` parameter (`b,g,r,w` bytes) and ON/OFF commands | `COMMAND_RGB` with `ST_RGB`, default suffix `rgb`; OFF uses `COMMAND_OFF`/`cmd` |
+| `light` (RGB) | `ST_RGB`/`ST_RGBW` (`b,g,r,w` bytes), `ST_HSV255` and ON/OFF commands | `COMMAND_RGB` with `ST_RGB`, default suffix `rgb`; OFF uses `COMMAND_OFF`/`cmd` |
 
 `light` is observed-state only: incoming status updates the entity, and an ESPHome
 /HA command sends one frame but does not keep the requested color as confirmed.
@@ -233,16 +233,26 @@ light:
 
 Only targeted `status=0` commands to this local `controller_id`, root
 `subitem=63`, and a registered item are accepted. Broadcast, wrong ID, and
-unknown items are ignored. Supported commands are `ON`, `OFF`, `TOGGLE`,
-`RGB` (`ST_RGB`/`ST_RGBW`), and `HSV` (`ST_HSV255`, including master color
-conversion). The local ESPHome light is updated through normal `LightState`;
-`internal: true` avoids exposing a second HA entity beside the master.
+unknown items are ignored. The local ESPHome light is updated through normal
+`LightState`; `internal: true` avoids exposing a second HA entity beside the master.
 
-The component publishes `itemCommand(status=1)` with `ST_RGB` and the current
-color whenever the local light changes (boot, incoming CAN, or local control),
-and once after bus recovery. Status uses `COMMAND_RGB` when on and
-`COMMAND_OFF` when off, suffix `none`. No retry is added. This static local
-item does not implement lookup, configuration download, OTA, or RTR.
+| Master MQTT command | CAN value | Local result |
+|---|---|---|
+| `/cmd` `ON`, `OFF`, `TOGGLE` | channel command | switch power, preserving color and brightness |
+| `/set` `120,100` | `ST_HS` | green, keeping brightness |
+| `/set` `64` | numeric, normally `ST_INT32` | keep color, brightness 64/255; zero switches off |
+| `/set` `240,100,128` | `ST_HSV255` | blue at 128/255 |
+| `/rgb` `32,0,0` | `ST_RGB` or `ST_RGBW` (white ignored) | red at 32/255 |
+
+On boot, after bus recovery, on local changes and after addressed commands,
+the component reports the resulting `LightState` once per loop at most.
+One `itemCommand(status=1)` contains `COMMAND_ON` or `COMMAND_OFF`, suffix
+`none`, and the stored color and level as `ST_HSV255`. The master publishes
+`ON`/`OFF` to `<root>/s_out/<item>/cmd` and `h,s,v` to `<root>/s_out/<item>/set`.
+Studio's HS discovery templates read fields 0,1 for color and 2 for brightness
+(scale 255). `COMMAND_RGB` would suppress the master's `/cmd` publication.
+This static local item does not retry, perform lookup, download configuration,
+or handle OTA or RTR.
 
 ## Actions
 
@@ -297,7 +307,7 @@ clang++ -std=c++11 -Wall -Wextra -Werror \
   protocol/tests/test_protocol.cpp -o /tmp/lh_protocol_test
 /tmp/lh_protocol_test
 python3 protocol/tests/test_protocol.py
-clang++ -std=c++17 -Wall -Wextra -Werror -Iesphome/tests/host \
+clang++ -std=c++17 -DUSE_LIGHT -Wall -Wextra -Werror -Iesphome/tests/host \
   -Iesphome/components/lighthub esphome/tests/test_gateway.cpp \
   esphome/components/lighthub/lighthub.cpp -o /tmp/lh_gateway_test
 /tmp/lh_gateway_test

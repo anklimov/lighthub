@@ -1,6 +1,9 @@
 #include <cassert>
 #include <cstdio>
 #include "lighthub_entity.h"
+#ifdef USE_LIGHT
+#include "esphome/components/light/light_state.h"
+#endif
 
 using namespace esphome;
 using namespace esphome::lighthub;
@@ -215,6 +218,69 @@ static void test_rgb_codec() {
   assert(!decode_hsv255_value(STORAGE_HSV255, (0U << 16) | (101U << 8) | 255U, r, g, b));
 }
 
+#ifdef USE_LIGHT
+static void test_master_rgb() {
+  Bench b;
+  light::LightState led;
+  b.hub.set_controller_id(30);
+  b.hub.register_local_rgb(1, &led);
+  auto check = [&](bool on, unsigned h, unsigned s, unsigned v) {
+    assert(led.remote_values.is_on() == on);
+    assert(b.bus.sent.size() == 1);
+    const auto &frame = b.bus.sent.back();
+    assert(frame.can_id == 0x111E007F && frame.use_extended_id && frame.can_data_length_code == 8);
+    assert(frame.data[0] == (on ? COMMAND_ON : COMMAND_OFF) && frame.data[1] == STORAGE_HSV255);
+    assert(frame.data[2] == SUFFIX_NONE && frame.data[3] == 0);
+    assert(readLe32(frame.data + 4) == ((h << 16) | (s << 8) | v));
+    b.bus.sent.clear();
+  };
+  b.hub.loop();
+  check(false, 0, 0, 255);
+  // Wire bytes produced by Item::remoteCtrl for /cmd ON, /set 120,100 and /set 64.
+  constexpr canbus::CanFrame on{0x011E007F, true, false, 8, {1, 0, 1}};
+  constexpr canbus::CanFrame off{0x011E007F, true, false, 8, {2, 0, 1}};
+  b.receive(on);
+  check(true, 0, 0, 255);
+  b.receive({0x011E007F, true, false, 8, {0, 3, 2, 0, 0, 100, 120, 0}});
+  check(true, 120, 100, 255);
+  assert(led.remote_values.green == 1 && led.remote_values.red == 0 && led.remote_values.blue == 0);
+  b.receive({0x011E007F, true, false, 8, {0, 10, 2, 0, 64}});
+  check(true, 120, 100, 64);
+  assert(std::lround(led.remote_values.brightness * 255) == 64);
+  b.receive(off);
+  check(false, 120, 100, 64);
+  b.receive(on);
+  check(true, 120, 100, 64);
+  // A single HA change may queue HS, brightness and ON before the next loop.
+  b.bus.receive({0x011E007F, true, false, 8, {0, 3, 2, 0, 0, 75, 44, 1}});
+  b.bus.receive({0x011E007F, true, false, 8, {0, 10, 2, 0, 1}});
+  b.receive(on);
+  check(true, 300, 75, 1);
+  b.receive({0x011E007F, true, false, 8, {0, 10, 2, 0, 0}});
+  check(false, 300, 75, 1);
+  b.receive({0x011E007F, true, false, 8, {0, 4, 6, 0, 0, 0, 32}});
+  check(true, 0, 100, 32);
+  b.receive({0x011E007F, true, false, 8, {0, 2, 2, 0, 97, 100, 240}});
+  check(true, 240, 100, 97);
+  b.receive({0x011E007F, true, false, 8, {0, 10, 2, 0, 0, 1}});
+  b.receive({0x011E007F, true, false, 8, {0, 3, 2, 0, 0, 101, 57}});
+  b.receive({0x0100007F, true, false, 8, {2, 0, 1}});
+  b.receive({0x011E0041, true, false, 8, {2, 0, 1}});
+  assert(b.bus.sent.empty() && led.remote_values.on);
+  led.remote_values.brightness = 0.5f;
+  b.hub.loop();
+  check(true, 240, 100, 128);
+  b.bus.result = canbus::ERROR_FAIL;
+  b.receive(off);
+  assert(!led.remote_values.on && b.hub.get_counters().tx_errors == 1);
+  b.bus.result = canbus::ERROR_OK;
+  b.hub.loop();
+  assert(b.bus.sent.empty());  // No automatic retry.
+  b.receive(off);
+  check(false, 240, 100, 128);  // Explicit repeat resynchronizes the master.
+}
+#endif
+
 int main() {
   test_rgb_codec();
   canbus::Canbus bus;
@@ -284,5 +350,8 @@ int main() {
   test_discovery();
   test_liveness();
   test_traffic();
+#ifdef USE_LIGHT
+  test_master_rgb();
+#endif
   std::puts("PASS: LightHub gateway with simulated CAN and clock");
 }
