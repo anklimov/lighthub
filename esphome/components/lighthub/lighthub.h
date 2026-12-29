@@ -116,6 +116,12 @@ class LighthubComponent : public Component {
   void register_local_rgb(uint16_t item_id, light::LightState *light) {
     this->local_rgb_items_.push_back({item_id, light});
   }
+  /// Publish only filtered samples, never a cached or fabricated reading.
+  template<typename Sensor> void register_local_sensor(uint16_t item_id, Sensor *source, bool celsius) {
+    source->add_on_state_callback([this, item_id, celsius](float value) {
+      this->report_local_sensor_(item_id, value, celsius);
+    });
+  }
   const DeviceInfo *get_device(uint32_t device) const;
   bool bus_off() const { return this->bus_off_; }
   bool transport_available() const {
@@ -192,7 +198,8 @@ class LighthubComponent : public Component {
   const LocalRgbItem *find_local_rgb_(uint16_t item_id) const;
   bool is_local_command_target_(const CanIdentifier &id) const;
   void handle_local_command_(LocalRgbItem &item, const ItemCommandPayload &payload);
-  bool send_local_rgb_status_(uint16_t item_id, bool on, uint32_t hsv);
+  void report_local_sensor_(uint16_t item_id, float value, bool celsius);
+  bool send_local_status_(uint16_t item_id, const ItemCommandPayload &status);
   DeviceInfo *find_device_(uint8_t device);
   bool blocked_(uint8_t device) const;
   void invalidate_(uint8_t device);

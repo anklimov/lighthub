@@ -1,0 +1,76 @@
+# Add to an ESP32-S3 with an existing lighthub: {id: lh_bus, controller_id: 30, ...}.
+# The master maps item 2 to esp_s3_chip_temp. BOOT is active low on GPIO0.
+substitutions:
+  chip_temp_item: "2"
+  boot_target: "13"
+  boot_item: "112"
+
+lighthub:
+  local_items:
+    - item_id: ${chip_temp_item}
+      sensor_id: s3_chip_temp
+      value_type: celsius
+  devices:
+    - controller_id: ${boot_target}
+      device_timeout: 90s
+  on_command_failed:
+    - lambda: |-
+        if (controller_id == ${boot_target} && item_id == ${boot_item})
+          ESP_LOGW("can_bench", "BOOT: TOGGLE was not queued");
+
+sensor:
+  - platform: internal_temperature
+    id: s3_chip_temp
+    internal: true
+    update_interval: 30s
+
+  # 13:112 periodically reports CMD_DISABLE + ST_INT32. This is a freshness
+  # signal, not an inferred on/off state. Also accept actual power reports below.
+  - platform: lighthub
+    id: boot_item_value
+    internal: true
+    lighthub_id: lh_bus
+    controller_id: ${boot_target}
+    item_id: ${boot_item}
+    suffix: none
+
+binary_sensor:
+  - platform: lighthub
+    id: boot_item_power
+    internal: true
+    lighthub_id: lh_bus
+    controller_id: ${boot_target}
+    item_id: ${boot_item}
+
+  - platform: gpio
+    id: s3_boot_button
+    internal: true
+    pin:
+      number: GPIO0
+      mode: INPUT_PULLUP
+      inverted: true
+      ignore_strapping_warning: true
+    trigger_on_initial_state: false
+    filters:
+      - delayed_on_off: 35ms
+    on_press:
+      - if:
+          condition:
+            and:
+              - lighthub.device_online: {lighthub_id: lh_bus, controller_id: "${boot_target}"}
+              - lighthub.route_available: {lighthub_id: lh_bus, controller_id: "${boot_target}"}
+              - or:
+                  - lighthub.item_available: boot_item_value
+                  - lighthub.item_available: boot_item_power
+          then:
+            - logger.log: "BOOT: requesting TOGGLE ${boot_target}:${boot_item}"
+            - lighthub.send_command:
+                lighthub_id: lh_bus
+                controller_id: ${boot_target}
+                item_id: ${boot_item}
+                command: toggle
+                suffix: cmd
+          else:
+            - logger.log:
+                level: WARN
+                format: "BOOT: ${boot_target}:${boot_item} unavailable or stale, TOGGLE skipped"

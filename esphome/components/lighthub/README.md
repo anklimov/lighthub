@@ -254,6 +254,47 @@ Studio's HS discovery templates read fields 0,1 for color and 2 for brightness
 This static local item does not retry, perform lookup, download configuration,
 or handle OTA or RTR.
 
+## Local sensor and BOOT bench
+
+The [ESP32-S3 package](../../packages/s3-can-bench.yaml) merges into an
+existing `lighthub` bus named `lh_bus` with nonzero `controller_id`. It adds
+the chip temperature (not ambient temperature) and a GPIO0 button without
+changing the LED mapping. For an existing `controller_id: 30`:
+
+```yaml
+packages:
+  can_bench: !include packages/s3-can-bench.yaml
+```
+
+The package uses this read-only binding:
+
+```yaml
+lighthub:
+  local_items:
+    - item_id: 2
+      sensor_id: s3_chip_temp
+      value_type: celsius
+```
+
+Each finite post-filter sample sends a root `itemCommand(status=1)`,
+`CMD_VOID`, `S_VAL`, with `ST_FLOAT` (default) or `ST_FLOAT_CELSIUS`
+(`celsius`). No unit conversion is performed. No cached sample is replayed
+after a bus failure. Sensor and light item IDs must be unique on this node.
+
+1. Add `"esp_s3_chip_temp": [[20, 2], 0]` beside the LED under the ESP's
+   `can.conf` entry on the master. Type 20 is a numeric slot on the master;
+   the ESPHome sensor, not a local counter, supplies the measurement.
+2. Apply the master's config. In Studio choose the **temperature** template
+   for that CAN item and set the state topic to
+   `<root>/s_out/esp_s3_chip_temp/val`. Expect `0x111E00BF` every 30 s
+   followed by a numeric MQTT reading.
+3. Wait for a fresh root status from 13:112 (`0x110D1C3F`), then press BOOT
+   on the running board. A debounced press requests a single `0x010D1C3F`
+   with `04 00 01 00 00 00 00 00`. A periodic numeric report (including
+   `CMD_DISABLE` + `ST_INT32`) proves freshness, not power state. Check the
+   target and its next status separately. No action on release, hold, startup,
+   stale status, or a blocked route. No HA or Wi-Fi required for the press.
+
 ## Actions
 
 Actions submit work synchronously. `refresh` schedules reads in the component

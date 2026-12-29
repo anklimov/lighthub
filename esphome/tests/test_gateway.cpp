@@ -199,6 +199,52 @@ static void test_traffic() {
   assert(!b.hub.has_capability(23, 1));
 }
 
+static void test_sensor_and_toggle() {
+  struct Source {
+    std::function<void(float)> publish;
+    void add_on_state_callback(std::function<void(float)> cb) { publish = cb; }
+  } temp, other;
+  canbus::Canbus bus;
+  LighthubComponent hub;
+  hub.set_controller_id(30);
+  hub.set_canbus(&bus);
+  hub.monitor_device(13, 0, 90000);
+  hub.register_local_sensor(2, &temp, true);
+  hub.register_local_sensor(3, &other, false);
+  hub.setup();
+  temp.publish(NAN);
+  temp.publish(INFINITY);
+  bus.receive({0x011E00BF, true, false, 8, {COMMAND_ON, 0, 1}});
+  hub.loop();
+  assert(bus.sent.empty());  // The sensor is never a command destination.
+  temp.publish(42.5f);
+  temp.publish(42.5f);
+  assert(bus.sent.size() == 2);
+  const uint8_t expected[] = {0, 8, 3, 0, 0, 0, 0x2A, 0x42};
+  for (const auto &frame : bus.sent) {
+    assert(frame.can_id == 0x111E00BF && frame.use_extended_id && !frame.remote_transmission_request);
+    assert(frame.can_data_length_code == 8 && memcmp(frame.data, expected, 8) == 0);
+  }
+  other.publish(-12.0f);
+  assert(bus.sent.back().can_id == 0x111E00FF && bus.sent.back().data[1] == STORAGE_FLOAT);
+  assert(bitsToFloat(readLe32(bus.sent.back().data + 4)) == -12.0f);
+  bus.status.bus_off = true;
+  hub.loop();
+  temp.publish(43.0f);
+  bus.status.bus_off = false;
+  hub.loop();
+  assert(bus.sent.size() == 3);  // No replay of a measurement after recovery.
+  assert(!hub.device_online(13));
+  bus.receive({0x110D1C3F, true, false, 8, {COMMAND_DISABLE, STORAGE_INT32}});
+  hub.loop();
+  assert(hub.device_online(13) && hub.route_available(13));
+  assert(hub.send_command(13, 112, 63, SUFFIX_CMD, COMMAND_TOGGLE, STORAGE_VOID, 0));
+  hub.loop();
+  assert(bus.sent.size() == 4 && bus.sent.back().can_id == 0x010D1C3F);
+  const uint8_t toggle[] = {4, 0, 1, 0, 0, 0, 0, 0};
+  assert(memcmp(bus.sent.back().data, toggle, 8) == 0);
+}
+
 static void test_rgb_codec() {
   uint8_t r = 0, g = 0, b = 0;
   assert(encode_rgb_value(0x12, 0x34, 0x56) == 0x123456U);
@@ -350,6 +396,7 @@ int main() {
   test_discovery();
   test_liveness();
   test_traffic();
+  test_sensor_and_toggle();
 #ifdef USE_LIGHT
   test_master_rgb();
 #endif

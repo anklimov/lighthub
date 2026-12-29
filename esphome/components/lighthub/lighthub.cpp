@@ -512,7 +512,21 @@ bool LighthubComponent::is_local_command_target_(const CanIdentifier &id) const 
   return item != 0 && subitem == 63 && this->find_local_rgb_(item) != nullptr;
 }
 
-bool LighthubComponent::send_local_rgb_status_(uint16_t item_id, bool on, uint32_t hsv) {
+void LighthubComponent::report_local_sensor_(uint16_t item_id, float value, bool celsius) {
+  if (!std::isfinite(value))
+    return;
+  ItemCommandPayload status{};
+  status.argType = celsius ? STORAGE_FLOAT_CELSIUS : STORAGE_FLOAT;
+  status.suffixCode = SUFFIX_VAL;
+  status.parameter = floatToBits(value);
+  if (this->send_local_status_(item_id, status)) {
+    ESP_LOGD(TAG, "Local sensor %u:%u queued /val=%.2f", this->controller_id_, item_id, value);
+  } else {
+    ESP_LOGW(TAG, "Local sensor %u:%u: status was not queued", this->controller_id_, item_id);
+  }
+}
+
+bool LighthubComponent::send_local_status_(uint16_t item_id, const ItemCommandPayload &status) {
   if (this->controller_id_ == 0 || item_id == 0) {
     return false;
   }
@@ -520,13 +534,6 @@ bool LighthubComponent::send_local_rgb_status_(uint16_t item_id, bool on, uint32
   if (!encodeItemAddress(item_id, 63, subj)) {
     return false;
   }
-  ItemCommandPayload status{};
-  // The legacy master publishes /cmd for ON/OFF and a CSV /set for ST_HSV255.
-  // CMD_RGB suppresses /cmd, and "RGB r,g,b" is ignored by Studio's HS templates.
-  status.cmdCode = on ? COMMAND_ON : COMMAND_OFF;
-  status.argType = STORAGE_HSV255;
-  status.suffixCode = SUFFIX_NONE;
-  status.parameter = hsv;
   uint8_t data[8];
   if (!encodeItemCommand(status, data)) {
     return false;
@@ -623,7 +630,12 @@ void LighthubComponent::poll_local_rgb_statuses_() {
     item.reported_hsv = hsv;
     ESP_LOGD(TAG, "Local RGB item %u: %s HSV=%u,%u,%u", item.item_id, on ? "ON" : "OFF",
              unsigned(hsv >> 16), unsigned((hsv >> 8) & 255), unsigned(hsv & 255));
-    if (!this->send_local_rgb_status_(item.item_id, on, hsv)) {
+    // The master needs ON/OFF for /cmd and ST_HSV255 for Studio's /set templates.
+    ItemCommandPayload status{};
+    status.cmdCode = on ? COMMAND_ON : COMMAND_OFF;
+    status.argType = STORAGE_HSV255;
+    status.parameter = hsv;
+    if (!this->send_local_status_(item.item_id, status)) {
       ESP_LOGW(TAG, "Local RGB item %u: status was not queued", item.item_id);
     }
   }

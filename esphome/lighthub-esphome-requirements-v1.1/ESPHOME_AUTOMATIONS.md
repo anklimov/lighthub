@@ -21,6 +21,11 @@
 Входящие `ST_HS` и яркость `/set` меняются независимо. Broadcast, lookup и загрузка конфигурации в
 локальном item не включены; RGBW white остаётся вне области.
 
+`local_items` с `sensor_id` передаёт конечные значения локального сенсора
+после фильтров как статус `S_VAL` (`ST_FLOAT` или `ST_FLOAT_CELSIUS`).
+Пример передачи температуры через мастер и автономного `TOGGLE` с GPIO0:
+[стенд ESP32-S3](../packages/s3-can-bench.yaml).
+
 ## Общий контракт
 
 Explicit YAML entities only. Switch (binary control), sensor (numeric), binary_sensor (reported bool), button (momentary), number (bounded writable value); text_sensor for text only if supported, light/select conditional on verified codec. Mapping by device/item/subitem/suffix and explicit value representation, units/range. No arbitrary numeric-to-command coercion. Decode status separately from command. Local state is observed state by default, not optimistic; pending desired state and timeout separate. Do not publish OFF on lost peer. Track transport session, device last-seen and per-item freshness independently. HA native API may not expose per-entity unavailable for every platform: Agent A must demonstrate behavior on pinned version; use dedicated device_online binary_sensor and item_valid/freshness entities if needed, document UI limitation instead of faking OFF. Numeric NaN where supported; no invalid boolean sentinel. On reconnect mark stale, request verified status if capability exists; otherwise await spontaneous report or explicit verified query; do not invent RTR support. Rate-limit refresh bursts.
