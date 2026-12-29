@@ -24,6 +24,10 @@ e-mail    anklimov@gmail.com
 #include "config.h"
 #include "provisioning.h"
 #include "controllerinfo.h"
+#include "lightspot_app.h"
+#if defined(__SAM3X8E__) || defined(ARDUINO_ARCH_STM32)
+#include "chipidentity.h"
+#endif
 
 #if defined(TIMER_INT)
 #include "TimerInterrupt_Generic.h"
@@ -229,6 +233,9 @@ delay(100);
 stopSyslog();
 #endif
 configLoaded=false;
+#ifdef CANDRV
+    LHCAN.clearConfig();
+#endif
 sysConf.setETAG("");
 debugSerial<<F("Deleting conf. RAM was:")<<freeRam();
     aJson.deleteItem(root);
@@ -261,6 +268,10 @@ bool isNotRetainingStatus() {
   return (lanStatus != RETAINING_COLLECTING);
 }
 
+#if defined(CANDRV) && defined(OTA_ENABLE) && !defined(NOIP)
+#include "canhttp.h"
+#endif
+
 // Custom HTTP request handler
 // Return values: 
 // 1 - work completed. Dont need to respond, just close socket
@@ -276,6 +287,12 @@ uint16_t httpHandler(Client& client, String request, uint8_t method, long conten
   #ifdef OTA_ENABLE  
     //String response = "";
     debugSerial<<method<<F(" ")<<request<<endl;
+#if defined(CANDRV) && !defined(NOIP)
+    if (method != HTTP_OPTIONS && request.startsWith(F("/api/v1/can/"))) {
+        if (!authorized) return 401;
+        return can_http::request(client, request.c_str() + sizeof("/api/v1/can/") - 1, method, contentLength);
+    }
+#endif
     if (method == HTTP_GET && request == F("/api/v1/info")) {
         if (!authorized) return 401;
         ArduinoOTA.sendHttpResponse(client, 200 | HTTP_TEXT_JSON, false);
@@ -435,6 +452,9 @@ void mqttCallback(char *topic, byte *payload, unsigned int length)
     // The device subscribes to its own prefix. Ignore metadata echoes.
     const char *suffix = strrchr(topic, '/');
     if (suffix && (!strcmp_P(suffix + 1, info_P) || !strcmp_P(suffix + 1, ip_P))) return;
+#ifdef CANDRV
+    if (suffix && !strcmp_P(suffix + 1, canEvents_P)) return;
+#endif
     if (!payload || !length) {debugSerial<<F("\n")<<F("Empty: [")<<topic<<F("]")<<endl;return;}
     payload[length] = 0;
 
@@ -874,6 +894,9 @@ lan_status lanLoop() {
              break;             
 
        case READ_RE_CONFIG: // Restore config from FLASH, re-init LAN
+#if defined(CANDRV) && defined(OTA_ENABLE)
+            if (can_http::active) { timerLanCheckTime = millis(); break; }
+#endif
             switch (loadConfigFromEEPROM()) 
             {
               case 1: lanStatus = IP_READY_CONFIG_LOADED_CONNECTING_TO_BROKER;
@@ -1438,7 +1461,14 @@ int cmdFunctionHelp(int arg_cnt, char **args)
                           "'mac de:ad:be:ef:fe:00' set and store MAC-address in EEPROM\n"
                           "'ip [ip[,dns[,gw[,subnet]]]]' - set static IP\n"
                           "'save' - save current config in NVRAM; ON|OFF - enable/disable autosave\n"
+#if defined(NOIP) && defined(CANDRV)
+                          "'get' - request config from CAN master\n"
+#else
                           "'get' [host[:port][/base]] - set portal and fetch (default 80/cnf), ON|OFF - download on startup\n"
+#ifdef CANDRV
+                          "'can get <id>' - request a CAN node to refresh its config\n"
+#endif
+#endif
                           "'load' - load config from NVRAM\n"
                           "'pwd' - define and store MQTT password\n"
                           "'otapwd' - define and store HTTP API password\n"
@@ -1449,6 +1479,9 @@ int cmdFunctionHelp(int arg_cnt, char **args)
 #ifndef OWIRE_DISABLE
                           "'search' - search 1-wire dev\n"
 #endif                          
+#ifdef LH_CAN_OTA_APP
+                          "'reboot ota' - enter LightSpot Boot\n"
+#endif
                           "'reboot' - reboot controller");
 return 200;                            
 }
@@ -1464,6 +1497,16 @@ return 500;
 }
 
 int cmdFunctionReboot(int arg_cnt, char **args) {
+#if defined(CANDRV) && defined(OTA_ENABLE) && !defined(NOIP)
+    if (can_http::active) return 409;
+#endif
+#ifdef LH_CAN_OTA_APP
+    if (arg_cnt == 2 && !strcmp(args[1], "ota")) return lightspot_app::reboot();
+#endif
+#ifdef CANDRV
+    // A build without LightSpot Boot must never treat "reboot ota" as "reboot".
+    if (arg_cnt != 1) return 400;
+#endif
     infoSerial<<F("Soft rebooting...");
     softRebootFunc();
 return 500;    
@@ -1662,6 +1705,9 @@ void printConfigSummary() {
 }
 
 int cmdFunctionLoad(int arg_cnt, char **args) {
+#if defined(CANDRV) && defined(OTA_ENABLE) && !defined(NOIP)
+ if (can_http::active) return 409;
+#endif
 /*
     if (!loadConfigFromEEPROM()) 
                                     {
@@ -1669,8 +1715,13 @@ int cmdFunctionLoad(int arg_cnt, char **args) {
                                         return 500;
                                          }
  */
-lanStatus=DO_READ_RE_CONFIG;                                  
+#if defined(NOIP) && defined(CANDRV)
+ if (arg_cnt != 1 || configLocked) return 400;
+ return loadConfigFromEEPROM() == 1 ? 200 : 500;
+#else
+ lanStatus=DO_READ_RE_CONFIG;
  return 200;                                   
+#endif
 }
 
 
@@ -1840,6 +1891,9 @@ int cmdFunctionOTAPwd(int arg_cnt, char **args)
 static bool forcePortalFetch = false;
 
 int cmdFunctionGet(int arg_cnt, char **args) {
+#if defined(CANDRV) && defined(OTA_ENABLE)
+    if (can_http::active) return 409;
+#endif
 
 if (arg_cnt>1)
 {
@@ -1892,6 +1946,20 @@ errorSerial<<F("No IP adress")<<endl;
 return 500;
 }
 
+#ifdef CANDRV
+static int cmdFunctionCan(int count, char **args) {
+    if (count != 3 || strcmp(args[1], "get")) return 400;
+    char *end;
+    long id = strtol(args[2], &end, 10);
+    if (*end || id < 1 || id > 255) return 400;
+    return LHCAN.sendGet(static_cast<uint8_t>(id)) ? 200 : 409;
+}
+#endif
+#elif defined(CANDRV)
+int cmdFunctionGet(int count, char **) {
+    if (count != 1) return 400;
+    return !configLocked && LHCAN.refreshConfig() ? 200 : 409;
+}
 #endif //NOIP
 
 int cmdFunctionSetMac(int arg_cnt, char **args) {
@@ -2408,11 +2476,17 @@ void setup_main() {
 
   #if (SERIAL_BAUD)
             #if defined(debugSerialPort) && !defined(NOSERIAL)    
+            #if defined(ARDUINO_ARCH_STM32)
+            configureSerialPins(debugSerialPort, DEBUG_RX_PIN, DEBUG_TX_PIN);
+            #endif
             debugSerialPort.begin(SERIAL_BAUD);
             #endif
   #else 
 
   #if not defined (__SAM3X8E__) && defined (debugSerialPort) && !defined(NOSERIAL)
+  #if defined(ARDUINO_ARCH_STM32)
+  configureSerialPins(debugSerialPort, DEBUG_RX_PIN, DEBUG_TX_PIN);
+  #endif
   debugSerialPort.begin();
   #endif
   delay(1000);
@@ -2522,6 +2596,9 @@ while  ((digitalRead(CONFIG_CLEAN_PIN)==LOW) && !needClean)
 
     #if defined (ARDUINO_ARCH_ESP32)
     modbusSerial.begin(MODBUS_SERIAL_BAUD,MODBUS_SERIAL_PARAM,MODBUS_UART_RX_PIN,MODBUS_UART_TX_PIN);
+    #elif defined (ARDUINO_ARCH_STM32)
+    configureSerialPins(modbusSerial, MODBUS_UART_RX_PIN, MODBUS_UART_TX_PIN);
+    modbusSerial.begin(MODBUS_SERIAL_BAUD,MODBUS_SERIAL_PARAM);
     #else
     modbusSerial.begin(MODBUS_SERIAL_BAUD,MODBUS_SERIAL_PARAM);
     #endif
@@ -2659,10 +2736,15 @@ void publishStat(){
 
 #ifdef CANDRV
 LHCAN.upTime(ut);
+LHCAN.freeHeap(fr > 0 ? (uint32_t)fr : 0);
 #endif
 }
 
 void setupMacAddress() {  
+#ifdef LH_CAN_OTA_APP
+    // Both sides must keep the same identity even with corrupt LHC3.
+    lightspot_app::identify(sysConf.mac);
+#else
 //Check MAC, stored in NVRAM
 
 if (!sysConf.getMAC()) {
@@ -2681,17 +2763,14 @@ if (!sysConf.getMAC()) {
     WiFi.macAddress(sysConf.mac);
 
     #elif defined(__SAM3X8E__) || defined(ARDUINO_ARCH_STM32)
-    //Lets make MAC from MPU serial#
-    sysConf.mac[0]=0xDE;
-
-    for (byte b = 0 ; b < 5 ; b++)
-              sysConf.mac[b+1]=UniqueID.UID_Byte [b*3] + UniqueID.UID_Byte [b*3+1] + UniqueID.UID_Byte [b*3+2];
+    chip_identity::makeMac(UniqueID.UID_Long, sysConf.mac);
 
     #elif defined DEFAULT_FIRMWARE_MAC
     uint8_t defaultMac[6] = DEFAULT_FIRMWARE_MAC;//comma(,) separated hex-array, hard-coded
     memcpy(sysConf.mac,defaultMac,6);
     #endif
     }
+#endif
     printMACAddress();
 }
 
@@ -2702,8 +2781,13 @@ void setupCmdArduino() {
     cmdAdd("help", cmdFunctionHelp);
     cmdAdd("save", cmdFunctionSave);
     cmdAdd("load", cmdFunctionLoad);
-#if not defined (NOIP)    
+#if !defined(NOIP) || defined(CANDRV)
     cmdAdd("get", cmdFunctionGet);
+#endif
+#if not defined(NOIP)
+#ifdef CANDRV
+    cmdAdd("can", cmdFunctionCan);
+#endif
 #ifndef FLASH_64KB
     cmdAdd("mac", cmdFunctionSetMac);
 #endif
@@ -2738,12 +2822,20 @@ void loop_main() {
     cmdPoll();
 
     #if not defined (NOIP)   
-    if (lanLoop() > HAVE_IP_ADDRESS) { 
+    const bool networkReady = lanLoop() > HAVE_IP_ADDRESS;
+#if defined(CANDRV) && defined(OTA_ENABLE)
+    if (!networkReady && can_http::active) can_http::poll(false);
+#endif
+    if (networkReady) {
         mqttClient.loop();
 
         #if defined(OTA_ENABLE)
         yield();
+#ifdef CANDRV
+        can_http::poll(initializedListeners);
+#else
         if (initializedListeners) ArduinoOTA.poll();
+#endif
         #endif
 
 #ifdef _artnet
@@ -2793,6 +2885,9 @@ if (initializedListeners) ipmodbusLoop();
 
 #ifdef CANDRV
 LHCAN.Poll();
+#ifdef LH_CAN_OTA_APP
+lightspot_app::poll(LHCAN);
+#endif
 #endif
 
 }
@@ -2876,6 +2971,9 @@ void modbusIdle(void) {
 #endif
 #if defined(OTA_ENABLE)
         yield();
+#if defined(CANDRV)
+        if (!can_http::busy && !can_http::active)
+#endif
         ArduinoOTA.poll();
 #endif
 #ifdef MDNS_ENABLE

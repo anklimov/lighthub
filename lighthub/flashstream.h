@@ -6,6 +6,11 @@
 
 #include <Stream.h>
 #include <Arduino.h>
+#ifdef LH_CONFIG_PAGES
+#include "flashdevice.h"
+#include "pagedflash.h"
+#include "systemconfigdata.h"
+#endif
 #ifdef OTA_ENABLE
 // Use the very same stream interface as the ArduinoOTA file handler.
 #include <seekablestream.h>
@@ -64,10 +69,20 @@ protected:
 unsigned int pos;  
 unsigned int startPos; 
 char openmode ;
+#ifdef LH_CONFIG_PAGES
+    pagedflash::Record<pagedflash::Device> record;
+#endif
 
 public:
-    flashStream():seekableStream(MAX_STREAM_SIZE),pos(0),startPos(0),openmode('\0'){};
+#ifdef LH_CONFIG_PAGES
+    bool finishConfig(const char *tag, bool complete);
+    bool readConfigTag(flashstr &tag);
+    // A caller can narrow a stream, never enlarge its on-flash extent.
+    void setSize(unsigned int size) { if (size < streamSize) streamSize = size; }
+#else
     void setSize(unsigned int _size);
+#endif
+    flashStream():seekableStream(MAX_STREAM_SIZE),pos(0),startPos(0),openmode('\0'){};
     int open(short fileNum, char mode='\0') ; 
     bool openConfig(char mode) { return open(FN_CONFIG_JSON, mode); }
     unsigned int position() const { return pos; }

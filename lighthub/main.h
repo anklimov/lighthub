@@ -116,7 +116,11 @@ extern Streamlog  errorSerial;
 #endif
 
 #if defined(ARDUINO_ARCH_STM32)
+#ifdef LH_CAN_OTA_APP
+#define wdt_res() (IWDG->KR = 0xAAAA)
+#else
 #define wdt_res()
+#endif
 #define wdt_en()
 #define wdt_dis()
 #endif
@@ -390,7 +394,7 @@ int cmdFunctionSave(int arg_cnt, char **args);
 int cmdFunctionSetMac(int arg_cnt, char **args);
 
 /**
- * @brief CLI command "get": re-downloads the config from the portal.
+ * @brief CLI command "get": fetch configuration from portal, or CAN on NOIP.
  * @param arg_cnt Number of arguments.
  * @param args Argument strings.
  * @return Command result code.

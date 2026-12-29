@@ -309,6 +309,9 @@ void printBuildOptions(Print &out) {
 #ifndef NOIP
 extern systemConfig sysConf;
 extern volatile bool configLoaded;
+#ifdef CANDRV
+extern canDriver LHCAN;
+#endif
 #ifdef SYSLOG_ENABLE
 extern volatile bool syslogInitialized;
 extern uint32_t silentTS;
@@ -324,6 +327,9 @@ struct ControllerInfo {
     bool networkValid;
     uint8_t serialLevel = serialDebugLevel;
     uint8_t udpLevel = udpDebugLevel;
+#ifdef CANDRV
+    uint8_t canAddr = LHCAN.getControllerID();
+#endif
 #ifdef SYSLOG_ENABLE
     bool udpReady = syslogInitialized;
     bool udpPaused = silentTS != 0;
@@ -414,7 +420,14 @@ void ControllerInfo::printTo(Print &out) const {
     out.print((int)W5500_CS_PIN);
 #endif
 #ifdef CANDRV
-    out.print(F(",\"can\":1"));
+    out.print(F(",\"can\":1,\"can_events\":1"));
+#ifdef OTA_ENABLE
+    out.print(F(",\"can_node\":1,\"can_ota\":1"));
+#endif
+    if (canAddr) {
+        out.print(F(",\"can_addr\":"));
+        out.print(canAddr);
+    }
 #endif
 #ifdef SYSLOG_ENABLE
     out.print(F(",\"syslog\":1"));

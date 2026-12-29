@@ -410,8 +410,10 @@ void Input::counterPoll() {
         strncpy(addrstr,emit->valuestring,sizeof(addrstr));
         if (!strchr(addrstr,'/')) setTopic(addrstr,sizeof(addrstr),T_OUT,emit->valuestring);
         sprintf(valstr, "%ld", counterValue);
+#if not defined(NOIP)
         if (mqttClient.connected() && !ethernetIdleCount)
             mqttClient.publish(addrstr, valstr);
+#endif
         setNextPollTime(millis());// + DHT_POLL_DELAY_DEFAULT);
       //  debugSerial<<F(" NextPollMillis=")<<nextPollTime();
     }
@@ -475,8 +477,10 @@ void Input::uptimePoll() {
         char valstr[11];
 //        printUlongValueToStr(valstr,millis());
         printUlongValueToStr(valstr, millis());
+#if not defined(NOIP)
         if (mqttClient.connected() && !ethernetIdleCount)
            mqttClient.publish(emit->valuestring, valstr);
+#endif
     }
     setNextPollTime(millis());// + UPTIME_POLL_DELAY_DEFAULT);
 }
@@ -591,12 +595,14 @@ debugSerial << F("IN:") << pin << F(" DHT22 type. T=") << temp << F("°C H=") <<
         if (!strchr(addrstr,'/')) setTopic(addrstr,sizeof(addrstr),T_OUT,emit->valuestring);
         strcat(addrstr, "T");
         printFloatValueToStr(valstr, temp);
+#if not defined(NOIP)
         if (mqttClient.connected()  && !ethernetIdleCount)
             mqttClient.publish(addrstr, valstr);
         addrstr[strlen(addrstr) - 1] = 'H';
         printFloatValueToStr(valstr, humidity);
         if (mqttClient.connected()  && !ethernetIdleCount)
             mqttClient.publish(addrstr, valstr);
+#endif
 
     } 
     setNextPollTime(millis());

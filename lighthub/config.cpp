@@ -257,6 +257,22 @@ bool systemConfig::readNetwork(uint8_t (&addresses)[16])
  {
     if (!stream || !openStream('w')) return false;
     stream->clearWriteError();
+#ifdef LH_CONFIG_PAGES
+    // Flash can only be programmed forwards. Publish the entire default
+    // record in one pass, without revisiting the signature or the flags.
+    systemConfigFlags flags = {};
+    flags.serialDebugLevel = flags.udpDebugLevel = 7;
+    const unsigned offset = offsetof(systemConfigData, configFlags);
+    for (unsigned i = 0; i < stream->getSize(); ++i) {
+        uint8_t byte = 0;
+        if (i < EEPROM_SIGNATURE_LENGTH) byte = EEPROM_signature[i];
+        if (i >= offset && i < offset + sizeof(flags))
+            byte = reinterpret_cast<const uint8_t *>(&flags)[i - offset];
+        if (!stream->write(byte)) break;
+    }
+    stream->close();
+    return !stream->getWriteError();
+#else
     stream->seek(0);
      for (unsigned int i = 0; i < stream->getSize(); i++) {
         stream->write((uint8_t)'\0');
@@ -269,6 +285,7 @@ bool systemConfig::readNetwork(uint8_t (&addresses)[16])
     systemConfigFlags flags = {};
     flags.serialDebugLevel = flags.udpDebugLevel = 7;
     return setConfigFlags(flags);
+#endif
  }
  
 systemConfigFlags systemConfig::getConfigFlags()
@@ -375,7 +392,11 @@ bool systemConfig::setETAG(const char *etag)
 // An interrupted in-place write must never inherit the old file's validator.
 bool systemConfig::beginConfigWrite()
 {
+#ifdef LH_CONFIG_PAGES
+    if (!stream || !isValidSysConf()) return false;
+#else
     if (!saveETAG("\1")) return false;
+#endif
     parseOffset = 0;
     stored = StoredConfig::Invalid;
     stream->clearWriteError();
@@ -384,8 +405,12 @@ bool systemConfig::beginConfigWrite()
 
 bool systemConfig::finishConfigWrite(const char *tag, bool complete)
 {
+#ifdef LH_CONFIG_PAGES
+    if (!stream->finishConfig(tag, complete)) return false;
+#else
     stream->close();
     if (!complete || stream->getWriteError() || !saveETAG(tag)) return false;
+#endif
     stored = StoredConfig::Present;
     return true;
 }
@@ -440,6 +465,9 @@ bool systemConfig::saveETAG(const char *etag)
 bool systemConfig::readETAG(flashstr &etag)
 {
     etag[0] = 0;
+#ifdef LH_CONFIG_PAGES
+    return stream && stream->readConfigTag(etag);
+#else
     if (!isValidSysConf() || !openStream('r')) return false;
     stream->seek(offsetof(systemConfigData, ETAG));
     size_t i = 0;
@@ -458,4 +486,5 @@ bool systemConfig::readETAG(flashstr &etag)
     stream->close();
     etag[0] = 0;
     return true; // legacy unterminated field: reload without a validator
+#endif
 }

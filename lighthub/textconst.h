@@ -17,6 +17,9 @@ const char homiever_P[] PROGMEM = "3.0.1";
 
 const char name_P[] PROGMEM = "$name";
 const char info_P[] PROGMEM = "$info";
+#ifdef CANDRV
+const char canEvents_P[] PROGMEM = "$can";
+#endif
 const char ip_P[] PROGMEM = "$ip";
 const char nameval_P[] PROGMEM = "LightHub ";
 const char lighthub[]  = "lighthub";

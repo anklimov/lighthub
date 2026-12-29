@@ -68,7 +68,11 @@
 
 // RS485 transceiver direction (DE/RE) control pin
 #ifndef MODBUS_TX_PIN
+#if defined(ARDUINO_ARCH_STM32)
+#define TXEnablePin -1 // STM32 pin 13 is SWDIO; select a free DE/RE pin if needed
+#else
 #define TXEnablePin 13
+#endif
 #else
 #define TXEnablePin MODBUS_TX_PIN
 #endif
@@ -313,6 +317,56 @@
 #define debugSerialPort Serial
 #endif
 
+#endif
+
+#if defined(ARDUINO_ARCH_STM32)
+#ifndef modbusSerial
+#define modbusSerial Serial2
+#endif
+
+#ifndef AC_Serial
+#define AC_Serial Serial3
+#endif
+
+#ifndef MODBUS_TX_PIN
+#define MODBUS_TX_PIN -1
+#endif
+
+// Default STM32F103 UART pins: USART2 PA3/PA2 (MODBUS v1/v2), USART3
+// PB11/PB10 (AC Haier, UEXT pins 5/6 on OLIMEXINO-STM32). Override any
+// pin with -DMODBUS_UART_RX_PIN=... / -DAC_RX_PIN=... and a matching
+// -DmodbusSerial=Serialx / -DAC_Serial=Serialy.
+#if MODBUS_UART_RX_PIN < 0
+#undef MODBUS_UART_RX_PIN
+#define MODBUS_UART_RX_PIN PA3
+#endif
+#if MODBUS_UART_TX_PIN < 0
+#undef MODBUS_UART_TX_PIN
+#define MODBUS_UART_TX_PIN PA2
+#endif
+#if AC_RX_PIN < 0
+#undef AC_RX_PIN
+#define AC_RX_PIN PB11
+#endif
+#if AC_TX_PIN < 0
+#undef AC_TX_PIN
+#define AC_TX_PIN PB10
+#endif
+
+// Debug UART: Serial1 defaults to USART1 PA9(TX)/PA10(RX) via core pinmap.
+// Override pins/port with -DDEBUG_RX_PIN=... -DDEBUG_TX_PIN=... and
+// -DdebugSerialPort=Serialx if needed (then enable ENABLE_HWSERIALx).
+#ifndef DEBUG_RX_PIN
+#define DEBUG_RX_PIN -1
+#endif
+#ifndef DEBUG_TX_PIN
+#define DEBUG_TX_PIN -1
+#endif
+
+inline void configureSerialPins(HardwareSerial &port, int rx, int tx) {
+    if (rx >= 0) port.setRx(rx);
+    if (tx >= 0) port.setTx(tx);
+}
 #endif
 
 #ifndef _dmxout

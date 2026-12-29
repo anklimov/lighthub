@@ -14,6 +14,9 @@
 
 #include <itemCmd.h>
 #include "../protocol/lighthub_protocol.h"
+#ifndef NOIP
+#include "../protocol/can_upload.h"
+#endif
 
 #include <Stream.h>
 #include <aJSON.h>
@@ -70,7 +73,7 @@ typedef union
  * @brief 8-byte CAN payload, interpreted per payloadType.
  *
  * Overlays the possible frame bodies: item command + parameter,
- * MAC + config CRC, system command + data, or two 32-bit metrics.
+ * MAC + optional lookup extension, system command + data, or two 32-bit metrics.
  */
 typedef union {
     uint8_t data[8];
@@ -81,7 +84,7 @@ typedef union {
     };
     struct {
       macAddress        mac;
-      uint16_t          currentConfCRC;       
+      uint16_t          currentConfCRC; // Legacy alias; lookup CRC is in the response ID.
     };    
     struct {
       uint8_t           sysCmd;       
@@ -176,6 +179,12 @@ bool sendCommand(aJsonObject * can,itemCmd cmd, bool status = false);
  */
 bool upTime(uint32_t ut);
 /**
+ * @brief Broadcasts the free heap/RAM metric over the CAN bus.
+ * @param bytes Available heap/RAM bytes.
+ * @return true if the frame was sent.
+ */
+bool freeHeap(uint32_t bytes);
+/**
  * @brief Broadcasts the salt metric over the CAN bus.
  * @param salt Salt value to send.
  * @return true if the frame was sent.
@@ -187,6 +196,17 @@ bool salt(uint32_t salt);
  * @return true if the request frame was sent.
  */
 bool lookupMAC();
+#ifdef NOIP
+bool refreshConfig();
+#else
+bool sendGet(uint8_t devId);
+int resolveNode(macAddress mac, uint8_t &id);
+int readNodeFragment(macAddress mac, uint8_t id, uint16_t subject, uint8_t *out);
+bool sendOta(uint8_t id, const lightspot::Frame &frame);
+int exchangeOta(uint8_t id, const lightspot::Frame &frame, uint16_t session, uint8_t *out);
+void setUpload(uint8_t id, lightspot::Upload *upload);
+void publishProgress(const char *job, uint8_t id, const char *stage, uint32_t verified);
+#endif
 /**
  * @brief Requests a frame of the given type/sequence from a device.
  * @param devId Target device ID.
@@ -205,7 +225,9 @@ int  readFrame();
  * @param mac MAC address of the queried device.
  * @return true if the response frame was sent.
  */
-bool sendRemoteID(macAddress mac);
+bool sendRemoteID(macAddress mac, const lighthub_protocol::LookupInfo *info = nullptr);
+/** Release pointers into a configuration tree before it is deleted. */
+void clearConfig();
 /**
  * @brief Initializes the CAN hardware (50 kbit/s, extended IDs) and
  * loads the local/remote CAN config objects from the JSON root.
@@ -277,6 +299,15 @@ uint16_t confCRC;
     uint8_t RXlen;
 
 private:
+#ifndef NOIP
+    uint32_t expectedNodeReply = 0;
+    uint8_t *nodeReply = nullptr;
+    uint8_t replyLength = 0, uploadId = 0;
+    uint16_t replySession = 0;
+    int replyStatus = 0;
+    lightspot::Upload *activeUpload = nullptr;
+#endif
+   aJsonObject *lookupConfig(macAddress mac, char (&key)[18]);
    /**
     * @brief Finds a remote device config object by its device ID.
     * @param devId Device ID to look up.
@@ -404,6 +435,7 @@ private:
      * @return 1 on success, 0 on failure.
      */
     int send(uint8_t len, uint16_t _seqNo);
+    int readStreamFrame();
     /**
      * @brief Advances the stream state machine (request frames, wait
      * for confirmations, time out).
@@ -440,4 +472,4 @@ private:
 
 
 
-#endif // 
+#endif // CANDRV

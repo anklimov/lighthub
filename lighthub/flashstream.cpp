@@ -29,18 +29,13 @@ DueFlashStorage EEPROM;
  short samBufferPos = 0;
 #endif
 
-#ifdef NRF5
-#include <NRFFlashStorage.h>   //STUB
-NRFFlashStorage EEPROM;
-#endif
-
-#ifdef ARDUINO_ARCH_STM32
-//NRFFlashStorage EEPROM;
+#if defined(ARDUINO_ARCH_STM32) && !defined(LH_CONFIG_PAGES)
 #include <EEPROM.h>
 #define DATA_LENGTH E2END
 //FLASH_PAGE_SIZE = 0x400
 #endif
 
+#ifndef LH_CONFIG_PAGES
 unsigned int configCapacity()
 {
 #if defined(FS_STORAGE)
@@ -59,6 +54,7 @@ unsigned int configCapacity()
     return bytes - 1;
 #endif
 }
+#endif
 
 #if defined(FS_STORAGE)
 
@@ -140,6 +136,7 @@ unsigned int configCapacity()
 
 
 #else
+#ifndef LH_CONFIG_PAGES
     void flashStream::setSize(unsigned int _size) {streamSize=_size;}; 
     int  flashStream::open(short fileNum, char mode) 
                 {
@@ -182,6 +179,7 @@ unsigned int configCapacity()
 };
 
 
+#endif
      int flashStream::open(String _filename, char mode) 
                 {
                   
@@ -196,6 +194,7 @@ unsigned int configCapacity()
                   else return 0;    
                 };
 
+#ifndef LH_CONFIG_PAGES
      unsigned int flashStream::seek(unsigned int _pos) 
         {   
          
@@ -329,6 +328,7 @@ unsigned int configCapacity()
       if (samBufferPos) flush();
       #endif
     }    
+#endif
 
 
 #endif

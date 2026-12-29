@@ -40,7 +40,7 @@ const char QUIET_LEGACY_P[] PROGMEM = "queit"; // legacy typo, kept for backward
 const char SWING_P[]  PROGMEM = "swing";
 const char RAW_P[]    PROGMEM = "raw";
 
-#if defined (ARDUINO_USB_CDC_ON_BOOT)
+#if defined (ARDUINO_USB_CDC_ON_BOOT) || defined (ARDUINO_ARCH_STM32)
 #define defaultACSerial AC_Serial
 #else
 #define defaultACSerial Serial
@@ -354,7 +354,12 @@ if (!portNum)// && (g_APinDescription[0].ulPinType == PIO_PA8A_URXD))
       disableCMD=true;
       #endif
     }
-#if defined (AC_RX_PIN) && defined (AC_TX_PIN) 
+#if defined (ARDUINO_ARCH_STM32)
+#if defined (AC_RX_PIN) && defined (AC_TX_PIN)
+configureSerialPins(*ACSerial, AC_RX_PIN, AC_TX_PIN);
+#endif
+ACSerial->begin(9600);
+#elif defined (AC_RX_PIN) && defined (AC_TX_PIN)
 ACSerial->begin(9600,AC_RX_PIN,AC_TX_PIN); //, SERIAL_8N1, acRXpin, acTXpin
 #else 
 ACSerial->begin(9600);

@@ -31,6 +31,10 @@
 | `stm32-enc2860` | [BIN](stm32-enc2860/firmware.bin) | STM32 с ENC28J60 |
 | `stm32-noip` | [BIN](stm32-noip/firmware.bin) | LightSpot, CAN без IP |
 
+## LightSpot CAN OTA
+
+Подписанные бинарные артефакты независимого загрузчика STM32F103 (исходники не публикуются) и открытые ключи проверки находятся в [`lightspot-boot/v1.0.0/`](lightspot-boot/v1.0.0/). Инструкция: [первичная прошивка boot](../documentation/integrations/lightspot_boot_flashing.md) и [обновление приложения через CAN](../documentation/integrations/can_ota.md). Загрузчик подписан отдельным ключом `boot-release.pub`; подпись `.lhfw`, сгенерированного BIN и авторизация OTA используют `firmware.pem` и `operator.pem` и с этой подписью не совпадают.
+
 ## Проверка файлов
 
 В каталоге `compiled/` выполните `shasum -a 256 -c SHA256SUMS` (Linux: `sha256sum -c SHA256SUMS`). [Контрольные суммы](SHA256SUMS) относятся к файлам с путями из таблиц.

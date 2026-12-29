@@ -89,14 +89,26 @@ portable across devices and are not serialized. `ST_TENS` scale is 100.
 
 ## Compatibility and constraints
 
-- Existing discovery (`lookupMAC`), commands, statuses and legacy config
-  streaming are unchanged.
+- The legacy six-byte `lookupMAC` request and reply remain supported. The
+  optional request extension below needs no change to the reply. Commands,
+  statuses and legacy config streaming retain their wire formats.
 - New firmware advertises the flags it implements; old firmware ignores the
   two new payload types.
 - A capabilities request is not broadcast and grants no permissions.
 - RTR frames are dropped on receive where the platform exposes the flag, and
   `processPacket(..., rtr=true)` rejects them explicitly.
 - This revision does not implement config transfer over radio.
+
+## Optional lookupMAC request extension
+
+Extended CAN data ID `0x02000000`, DLC 6 or 8. Bytes 0–5 are the MAC. For
+DLC 8, byte 6 is the hardware target (0 = unspecified); byte 7 is `0x10`
+plus mode (0 app, 1 boot, 2 recovery) and bit 2 if CAN OTA is supported.
+Unrecognized version, reserved bit 3 or mode 3: use the MAC only. Current
+`stm32-noip` sends `01 10` after the MAC. The reply retains DLC 6, the
+same MAC, `status=1`, nonzero assigned ID and configuration CRC16 in `subjId`.
+This optional extension does not change the capabilities version or advertise
+OTA support. See [the Studio event contract](can_studio_v1.md).
 
 ## Host checks
 

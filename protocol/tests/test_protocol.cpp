@@ -1,4 +1,6 @@
 #include "../lighthub_protocol.h"
+#include "../../lighthub/canevents.h"
+#include "../../lighthub/chipidentity.h"
 
 #include <assert.h>
 #include <math.h>
@@ -128,6 +130,68 @@ static void testItemQuery() {
   assert(!decodeItemQuery(data, 2, suffix));
 }
 
+static void testCanDiscovery() {
+  // Two widened 16-bit UID fields, sums modulo 256, final UID byte unused.
+  const uint32_t uid[] = {0x1234, 0xABCD, 0x89ABCDEF, 0xFE010203};
+  uint8_t derived[6];
+  chip_identity::makeMac(uid, derived);
+  const uint8_t legacyMac[] = {0xDE, 0x46, 0x78, 0xEF, 0x01, 0x06};
+  assert(!memcmp(derived, legacyMac, sizeof(derived)));
+
+  const uint8_t mac[] = {0xDE, 0x54, 0x71, 0x48, 0x17, 0x2E};
+  const char *key = "DE:54:71:48:17:2E";
+  uint8_t data[8];
+  LookupInfo info;
+  char json[112];
+  assert(encodeLookupRequest(mac, {1, LookupMode::App, false}, data));
+  assert(!memcmp(data, mac, 6) && data[6] == 1 && data[7] == 0x10);
+  assert(decodeLookupInfo(data, 8, info));
+  assert(can_events::formatLookup(json, sizeof(json), key, true, 21, &info));
+  assert(!strcmp(json, R"({"mac":"DE:54:71:48:17:2E","known":true,"id":21,"target":1,"mode":"app","ota_capable":false})"));
+
+  assert(encodeLookupRequest(mac, {1, LookupMode::Boot, true}, data) && data[7] == 0x15);
+  assert(encodeLookupRequest(mac, {1, LookupMode::Recovery, true}, data) && data[7] == 0x16);
+  assert(decodeLookupInfo(data, 8, info));
+  assert(can_events::formatLookup(json, sizeof(json), key, false, 0, &info));
+  assert(!strcmp(json, R"({"mac":"DE:54:71:48:17:2E","known":false,"target":1,"mode":"recovery","ota_capable":true})"));
+  assert(!can_events::formatLookup(json, 40, key, true, 255, &info));
+  assert(can_events::formatLookup(json, sizeof(json), key, true, 0, nullptr));
+  assert(!strcmp(json, R"({"mac":"DE:54:71:48:17:2E","known":true})"));
+
+  // A reused RX buffer still contains recovery flags after a six-byte lookup.
+  assert(!decodeLookupInfo(data, 6, info));
+  assert(!decodeLookupInfo(mac, 6, info));
+  assert(!decodeLookupInfo(data, 7, info));
+  data[7] = 0x26; // future version
+  assert(!decodeLookupInfo(data, 8, info));
+  data[7] = 0x18; // reserved bit
+  assert(!decodeLookupInfo(data, 8, info));
+  data[7] = 0x17; // reserved mode
+  assert(!decodeLookupInfo(data, 8, info));
+}
+
+static void testCanActivity() {
+  char json[36];
+  uint8_t data[8] = {};
+  assert(can_events::formatActivity(json, sizeof(json), 0x16150006, data, 4));
+  assert(!strcmp(json, R"({"id":21,"uptime":0})"));
+  writeLe32(data, UINT32_MAX);
+  assert(can_events::formatActivity(json, sizeof(json), 0x16FF0006, data, 4));
+  assert(!strcmp(json, R"({"id":255,"uptime":4294967295})"));
+  assert(can_events::formatActivity(json, sizeof(json), 0x160D0008, data, 4));
+  assert(!strcmp(json, R"({"id":13,"freeheap":4294967295})"));
+  // Item 91, subitem 63. Neither a command nor an arbitrary metric is activity.
+  assert(can_events::formatActivity(json, sizeof(json), 0x111516FF, data, 8));
+  assert(!strcmp(json, R"({"id":21,"status":91})"));
+  assert(!can_events::formatActivity(json, sizeof(json), 0x011516FF, data, 8));
+  assert(!can_events::formatActivity(json, sizeof(json), 0x111516FF, data, 7));
+  assert(!can_events::formatActivity(json, sizeof(json), 0x1115003F, data, 8));
+  assert(!can_events::formatActivity(json, sizeof(json), 0x16150007, data, 4));
+  assert(!can_events::formatActivity(json, sizeof(json), 0x16150006, data, 3));
+  assert(!can_events::formatActivity(json, sizeof(json), 0x16000006, data, 4));
+  assert(!can_events::formatActivity(json, sizeof(json), 0x12150006, data, 6));
+}
+
 static void testCapabilities() {
   uint8_t request[CAPABILITIES_REQUEST_DLC] = {0};
   assert(isValidCapabilitiesRequest(request, sizeof(request)));
@@ -160,6 +224,8 @@ int main() {
   testItemCommand();
   testScalarDecoding();
   testItemQuery();
+  testCanDiscovery();
+  testCanActivity();
   testCapabilities();
   printf("PASS: LightHub protocol 1.1 host vectors\n");
   return 0;

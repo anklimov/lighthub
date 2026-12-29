@@ -2619,16 +2619,20 @@ int Item::checkFM() {
         else aJson.addNumberToObject(out, "pwr", (long int) 0);
 
         if (ftemp > FM_OVERHEAT_CELSIUS && set) {
+#if not defined(NOIP)
           if (mqttClient.connected()  && !ethernetIdleCount)
               mqttClient.publish("/alarm/ovrht", itemArr->name);
+#endif
             Off(); //Shut down
         }
     } else
          debugSerial << F("MB: polling PI ") << itemArr->name<< F(" error=") << _HEX(result) << endl;
 
     outch = aJson.print(out);
+#if not defined(NOIP)
     if (mqttClient.connected()  && !ethernetIdleCount)
         mqttClient.publish(addrstr, outch);
+#endif
     free(outch);
     aJson.deleteItem(out);
     modbusBusy = 0;
