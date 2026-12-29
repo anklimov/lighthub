@@ -112,6 +112,41 @@ inline uint32_t encode_rgb_value(uint8_t red, uint8_t green, uint8_t blue) {
   return static_cast<uint32_t>(blue) | (static_cast<uint32_t>(green) << 8) | (static_cast<uint32_t>(red) << 16);
 }
 
+/** Legacy ST_HSV255 parameter: v byte0, s byte1, h9/colorTemp7 in bytes 2..3. */
+inline bool decode_hsv255_value(uint8_t arg_type, uint32_t parameter, uint8_t &red, uint8_t &green, uint8_t &blue) {
+  if (arg_type != STORAGE_HSV255) {
+    return false;
+  }
+  const uint8_t value = static_cast<uint8_t>(parameter & 0xFFU);
+  const uint8_t saturation = static_cast<uint8_t>((parameter >> 8) & 0xFFU);
+  const uint16_t hue = static_cast<uint16_t>((parameter >> 16) & 0x1FFU);
+  if (saturation > 100 || hue > 365) {
+    return false;
+  }
+  const float s = static_cast<float>(saturation) / 100.0f;
+  const float v = static_cast<float>(value);
+  const float sector = static_cast<float>(hue % 360) / 60.0f;
+  const float c = v * s;
+  const int index = static_cast<int>(sector) % 6;
+  const float x = c * (1.0f - std::fabs(std::fmod(sector, 2.0f) - 1.0f));
+  const float m = v - c;
+  float rf = 0.0f;
+  float gf = 0.0f;
+  float bf = 0.0f;
+  switch (index) {
+    case 0: rf = c; gf = x; break;
+    case 1: rf = x; gf = c; break;
+    case 2: gf = c; bf = x; break;
+    case 3: gf = x; bf = c; break;
+    case 4: rf = x; bf = c; break;
+    default: rf = c; bf = x; break;
+  }
+  red = static_cast<uint8_t>(std::lround(rf + m));
+  green = static_cast<uint8_t>(std::lround(gf + m));
+  blue = static_cast<uint8_t>(std::lround(bf + m));
+  return true;
+}
+
 inline bool command_to_bool(uint8_t command, bool &state) {
   switch (command) {
     case COMMAND_ON:

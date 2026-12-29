@@ -12,6 +12,7 @@ import esphome.codegen as cg
 from esphome.components.canbus import CanbusComponent
 import esphome.config_validation as cv
 from esphome.const import CONF_ID, CONF_MAX_VALUE, CONF_MIN_VALUE
+from esphome.components import light
 from esphome.cpp_generator import MockObj
 from esphome.types import ConfigType
 
@@ -26,6 +27,8 @@ CONF_DEVICES = "devices"
 CONF_MAC = "mac"
 CONF_DEVICE_TIMEOUT = "device_timeout"
 CONF_REQUIRE_FRESH_STATUS = "require_fresh_status"
+CONF_LOCAL_ITEMS = "local_items"
+CONF_LIGHT_ID = "light_id"
 CONF_ITEM_ID = "item_id"
 CONF_SUBITEM = "subitem"
 CONF_SUFFIX = "suffix"
@@ -197,12 +200,31 @@ DEVICE_SCHEMA = cv.Schema(
     }
 )
 
+LOCAL_ITEM_SCHEMA = cv.Schema(
+    {
+        cv.Required(CONF_ITEM_ID): cv.int_range(min=1, max=1023),
+        cv.Required(CONF_LIGHT_ID): cv.use_id(light.LightState),
+    }
+)
+
+
+def validate_local_items(config: ConfigType) -> ConfigType:
+    if config[CONF_LOCAL_ITEMS] and config[CONF_CONTROLLER_ID] == 0:
+        raise cv.Invalid("local_items require a nonzero local controller_id")
+    ids = set()
+    for item in config[CONF_LOCAL_ITEMS]:
+        if item[CONF_ITEM_ID] in ids:
+            raise cv.Invalid(f"Duplicate local item_id {item[CONF_ITEM_ID]}")
+        ids.add(item[CONF_ITEM_ID])
+    return config
+
 CONFIG_SCHEMA = cv.All(
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(LighthubComponent),
             cv.Required(CONF_CANBUS_ID): cv.use_id(CanbusComponent),
             cv.Optional(CONF_DEVICES, default=[]): cv.ensure_list(DEVICE_SCHEMA),
+            cv.Optional(CONF_LOCAL_ITEMS, default=[]): cv.ensure_list(LOCAL_ITEM_SCHEMA),
             cv.Optional(CONF_CONTROLLER_ID, default=0): cv.int_range(min=0, max=255),
             cv.Optional(CONF_STATUS_TIMEOUT, default="120s"): cv.positive_time_period_milliseconds,
             cv.Optional(CONF_HEARTBEAT_INTERVAL, default="30s"): cv.positive_time_period_milliseconds,
@@ -212,6 +234,7 @@ CONFIG_SCHEMA = cv.All(
         }
     ).extend(cv.COMPONENT_SCHEMA),
     validate_devices,
+    validate_local_items,
 )
 
 
@@ -393,6 +416,9 @@ async def to_code(config: ConfigType) -> None:
     for device in config[CONF_DEVICES]:
         mac = device[CONF_MAC].as_hex if CONF_MAC in device else 0
         cg.add(var.monitor_device(device[CONF_CONTROLLER_ID], mac, device[CONF_DEVICE_TIMEOUT].total_milliseconds))
+    for item in config[CONF_LOCAL_ITEMS]:
+        light_var = await cg.get_variable(item[CONF_LIGHT_ID])
+        cg.add(var.register_local_rgb(item[CONF_ITEM_ID], light_var))
     for key, event in DEVICE_EVENTS.items():
         for conf in config.get(key, []):
             await automation.build_callback_automation(

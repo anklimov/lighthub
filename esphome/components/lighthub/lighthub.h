@@ -12,6 +12,10 @@
 
 #include "lighthub_protocol.h"
 
+namespace esphome::light {
+class LightState;
+}
+
 namespace esphome::lighthub {
 
 using namespace ::lighthub_protocol;
@@ -108,6 +112,10 @@ class LighthubComponent : public Component {
   void monitor_device(uint8_t device, uint64_t mac, uint32_t timeout_ms) {
     this->devices_.push_back({device, mac, timeout_ms});
   }
+  /// Register a local root RGB item owned by this controller_id.
+  void register_local_rgb(uint16_t item_id, light::LightState *light) {
+    this->local_rgb_items_.push_back({item_id, light});
+  }
   const DeviceInfo *get_device(uint32_t device) const;
   bool bus_off() const { return this->bus_off_; }
   bool transport_available() const {
@@ -172,6 +180,21 @@ class LighthubComponent : public Component {
   void publish_device_changes_(uint32_t now);
   bool try_command_(uint32_t target, uint32_t item, uint32_t subitem, uint32_t suffix,
                     uint32_t command, uint32_t arg_type, uint32_t parameter, uint8_t cmd_effect, uint8_t cmd_param);
+  struct LocalRgbItem {
+    uint16_t item_id;
+    light::LightState *light;
+    bool reported_valid{false};
+    bool reported_on{false};
+    uint8_t reported_red{0};
+    uint8_t reported_green{0};
+    uint8_t reported_blue{0};
+  };
+  void poll_local_rgb_statuses_();
+  LocalRgbItem *find_local_rgb_(uint16_t item_id);
+  const LocalRgbItem *find_local_rgb_(uint16_t item_id) const;
+  bool is_local_command_target_(const CanIdentifier &id) const;
+  void handle_local_command_(LocalRgbItem &item, const ItemCommandPayload &payload);
+  bool send_local_rgb_status_(uint16_t item_id, uint8_t command, uint8_t red, uint8_t green, uint8_t blue);
   DeviceInfo *find_device_(uint8_t device);
   bool blocked_(uint8_t device) const;
   void invalidate_(uint8_t device);
@@ -193,6 +216,7 @@ class LighthubComponent : public Component {
   uint32_t last_heartbeat_ms_{0};
   std::vector<LighthubListener *> listeners_;
   std::vector<DeviceInfo> devices_;
+  std::vector<LocalRgbItem> local_rgb_items_;
   std::vector<std::function<void(DeviceEvent, uint8_t)>> device_callbacks_;
   std::vector<std::function<void(StatusEvent)>> status_callbacks_;
   std::vector<std::function<void(uint32_t, uint32_t)>> command_failed_callbacks_;

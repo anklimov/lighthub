@@ -201,6 +201,49 @@ ESPHome 2026.12.2 exposes no per-entity unavailable flag on the native API for
 all these domains. The [HA example](../../lighthub-can.yaml) publishes separate
 diagnostic entities for device activity, relay freshness, conflict and metrics.
 
+## Local RGB item driven by a LightHub master
+
+The reverse direction is also available: give the ESP32 its own nonzero
+`controller_id` and bind root items to local ESPHome RGB lights. This is for
+`HA -> master -> CAN -> ESP32 LED`; the master must address the ESP32 static
+ID and item number in its `can.conf` / MQTT mapping.
+
+```yaml
+lighthub:
+  id: lh_bus
+  canbus_id: can_bus
+  controller_id: 30          # unique on this CAN segment
+  local_items:
+    - item_id: 1
+      light_id: onboard_rgb_strip
+
+light:
+  - platform: esp32_rmt_led_strip
+    id: onboard_rgb_strip
+    name: Onboard RGB
+    internal: true           # controlled through the LightHub master
+    pin: GPIO48
+    num_leds: 1
+    chipset: WS2812
+    channel_colors: GRB
+    restore_mode: ALWAYS_OFF
+    gamma_correct: 1.0
+    default_transition_length: 0s
+```
+
+Only targeted `status=0` commands to this local `controller_id`, root
+`subitem=63`, and a registered item are accepted. Broadcast, wrong ID, and
+unknown items are ignored. Supported commands are `ON`, `OFF`, `TOGGLE`,
+`RGB` (`ST_RGB`/`ST_RGBW`), and `HSV` (`ST_HSV255`, including master color
+conversion). The local ESPHome light is updated through normal `LightState`;
+`internal: true` avoids exposing a second HA entity beside the master.
+
+The component publishes `itemCommand(status=1)` with `ST_RGB` and the current
+color whenever the local light changes (boot, incoming CAN, or local control),
+and once after bus recovery. Status uses `COMMAND_RGB` when on and
+`COMMAND_OFF` when off, suffix `none`. No retry is added. This static local
+item does not implement lookup, configuration download, OTA, or RTR.
+
 ## Actions
 
 Actions submit work synchronously. `refresh` schedules reads in the component

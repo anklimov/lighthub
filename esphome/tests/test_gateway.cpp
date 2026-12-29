@@ -204,6 +204,15 @@ static void test_rgb_codec() {
   assert(decode_rgb_value(STORAGE_RGBW, 0xAA123456U, r, g, b));
   assert(r == 0x12 && g == 0x34 && b == 0x56);
   assert(!decode_rgb_value(STORAGE_HSV255, 0x123456U, r, g, b));
+  assert(decode_hsv255_value(STORAGE_HSV255, (0U << 16) | (100U << 8) | 255U, r, g, b));
+  assert(r == 255 && g == 0 && b == 0);
+  assert(decode_hsv255_value(STORAGE_HSV255, (120U << 16) | (100U << 8) | 255U, r, g, b));
+  assert(r == 0 && g == 255 && b == 0);
+  assert(decode_hsv255_value(STORAGE_HSV255, (240U << 16) | (100U << 8) | 255U, r, g, b));
+  assert(r == 0 && g == 0 && b == 255);
+  assert(decode_hsv255_value(STORAGE_HSV255, 0, r, g, b));
+  assert(r == 0 && g == 0 && b == 0);
+  assert(!decode_hsv255_value(STORAGE_HSV255, (0U << 16) | (101U << 8) | 255U, r, g, b));
 }
 
 int main() {
