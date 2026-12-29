@@ -1,12 +1,31 @@
 {
   "project": "LightHub ESPHome",
-  "artifact_version": "1.1-review",
-  "date": "2026-12-24",
-  "status": "reviewed draft; not frozen",
-  "target_esphome": "2026.12.2 (proposed; SHA pending)",
+  "artifact_version": "1.2",
+  "date": "2026-12-29",
+  "status": "concept accepted; stage 1 in development",
+  "can_protocol": "1.1",
+  "modes": ["CAN-only", "ESP-NOW-only", "Dual Gateway"],
+  "roadmap": "IMPLEMENTATION_BASELINE.md",
+  "architecture_decision": "ADR/ADR-010-distributed-automation.md",
+  "radio_contract": "not frozen; reference peers and interoperability pending",
+  "amendments": [
+    {
+      "version": "1.2",
+      "date": "2026-12-29",
+      "topic": "Standalone ESPHome LVGL panel over CAN 1.1",
+      "decision": "ADR/ADR-009-local-panel.md",
+      "profile": "LOCAL_PANEL.md",
+      "hardware": "Waveshare ESP32-S3-Touch-LCD-4.3B-BOX (28141)",
+      "example": "../lighthub-panel.yaml",
+      "spi_example": "../tests/panel-can.yaml",
+      "acceptance": "tests/PANEL_TESTS.md"
+    }
+  ],
+  "target_esphome": "2026.12.2",
   "hardware_tests": "not run",
-  "source_sha": "pending",
-  "candidate_codec": "synthetic reference only",
-  "owner_approval": "pending",
+  "source_sha": "019b56ef44e496b0509a885920a6ba2ab86ad3f6",
+  "source_note": "Base revision only; stage 1 also uses working-tree lookup, FreeHeap and OTA definitions.",
+  "candidate_codec": "radio envelope: synthetic reference only",
+  "owner_approval": "concept 1.2 accepted 2026-12-29",
   "previous_archive_sha256": "d65920987c3690e6703bfdf3dcab62e12f3f1f86879ff547d7df02ad9874df91"
 }

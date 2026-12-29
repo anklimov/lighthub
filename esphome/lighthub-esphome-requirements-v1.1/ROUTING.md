@@ -1,5 +1,12 @@
 # Typed Routing v1.1 — PROPOSED
 
+**Ограничение 1.2.** Для первого радиопрофиля строки `configFrame` ниже
+отложены; по радио запрещены также `get`, bootloader, OTA, admin и broadcast.
+`itemQuery` и запрос `capabilities` направляются по цели, ответ `capabilities`
+и метрики — по проверенному источнику и разрешённым подпискам. Разрешение
+lookup не открывает доступ к конфигурации. Границы [ADR-010](ADR/ADR-010-distributed-automation.md)
+имеют приоритет над вариантами расширения таблицы.
+
 One gateway; one CAN segment, direct radio endpoints. No RF-to-RF forwarding or second bridge in v1. CAN is a shared medium, not a per-node physical egress. Logical device IDs globally unique except 0 used for broadcast. Registry separates configured peer MAC, LightHub logical MAC, logical device ID, owner, capabilities and status subscriptions. Reject duplicate/conflicting IDs or MACs; never learn trust from a packet. Route entries are explicit; no flooding fallback.
 
 | Class | Lookup | CAN ingress | Radio ingress |

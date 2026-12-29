@@ -1,9 +1,46 @@
-# План реализации v1.1
-0. Source audit, pin SHA/toolchain, capture actual CAN frames. Confirm documented layout across deployed targets; inspect payload ABI, RTR and stream semantics.
-1. Ratify architecture, proposed envelope and typed routing; narrow PI peer feasibility spike permitted for contract design. Freeze preliminary interface after reference evidence; final freeze before major Agent B implementation, after Stage 3.
-2. Agent A: external component, CAN, Packet Interface, gateway, entities, test radio peer, build/test matrix.
-3. Agent A + vanilla LightHub over CAN, unchanged firmware; radio reference peer validation, contract freeze and owner approval. Do not equate reference peer with LightHub radio interop.
-4. Agent B: minimal firmware transport abstraction, compatible PI peer and stream progress; CAN regression.
-5. End-to-end acceptance across CAN/radio and automations.
+# План реализации 1.2 · принят 29.12.2026
 
-Each stage exit requires evidence (source SHA, fixtures, logs and expected/actual results). Stage 0 and proposed designs can start now; no major Agent B coding before frozen contract and Stage 3. Preserve legacy CAN, JSON, automation engine, old slave firmware. No second application protocol or custom crypto. One gateway, no mesh; v1 RF-to-RF relay excluded as proposal. Admin/OTA cross-radio is explicit policy opt-in, not removal of legacy functionality. See REVIEW.md for design changes requiring owner ratification.
+Приоритеты определены [ADR-010](ADR/ADR-010-distributed-automation.md).
+Нумерация ниже заменяет план 1.1. Аудит версий, сборок и реальных кадров
+проводится на каждом этапе. Приёмка этапа требует записать версии, параметры
+плат, входные данные, журнал и результат сравнения с ожидаемым поведением.
+
+## 1. Компонент ESPHome и LightPanel CAN — в разработке
+
+1. Расширить `components/lighthub` поверх CAN 1.1: пассивные lookup, привязки
+   MAC/ID, метрики, события, условия, раздельные сроки активности узла и item,
+   ограниченный планировщик чтения, сброс данных при смене режима и bus-off.
+2. Использовать этот же компонент в автономной панели и шлюзе Native API.
+   Первый сценарий: явные ON/OFF, внешний выключатель, повторный статус,
+   таймаут без повтора команды. Платы: Waveshare 4.3B-BOX и стенд SPI.
+3. Пройти [PT01–PT07](tests/PANEL_TESTS.md) на CAN 50 кбит/с с реальными
+   LightHub/LightSpot, включая старую прошивку, одновременную работу двух
+   панелей, конфигурирование и OTA соседа. Сохранить трассы с DLC, ID, данными,
+   RTR и временем. Для профиля с сетью дополнительно PT08 и проверка HA.
+
+## 2. Каналы Studio и прикладные сценарии
+
+Проверить числовые дескрипторы по активной конфигурации, обеспечить повторяемый
+экспорт привязок без перезаписи UI, GPIO и секретов. Проверить конфликт имён,
+неполный адрес, смену владельца, отсутствие дублей в HA и автономность после
+потери Studio. Добавить LightPanel Climate: измерение, уставка и черновик
+раздельны, одна запись по подтверждению.
+
+## 3. LightPanel RF и Dual Gateway
+
+Подготовку стенда можно вести параллельно с CAN. Начать с двух ESPHome без
+исполнительной нагрузки: [Packet Interface](PACKET_INTERFACE_PROFILE.md),
+общий канал без AP, явные peers, потеря пакетов, рестарт, неверный ключ.
+Затем проверить нейтральный интерфейс компонента, радио без зависимости
+от `canbus`, один мост и [матрицу маршрутов](ROUTING.md). Критерий: одна
+прикладная привязка и сценарий из этапа 1 во всех трёх режимах, без эха,
+пересылки в тот же транспорт и автоматического повтора команды.
+
+## 4. Совместимый радиоклиент LightHub и сквозные испытания
+
+До фиксации [контракта](INTEGRATION_CONTRACT.md) допустим узкий прототип
+совместимости. Для основной реализации требуются реальные векторы PI,
+проверка лицензий, совместимость минимального peer, подтверждённая регрессия
+CAN и согласование версии. Повторить испытания отключения сети, потери сессии,
+старых CAN-узлов и длительной нагрузки. Передачу конфигурации и обслуживание
+по радио оценивать отдельно после приёмки этого профиля.

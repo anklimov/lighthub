@@ -1,6 +1,13 @@
 # Architecture
+
+**Концепция 1.2.** [Studio](ADR/ADR-010-distributed-automation.md) готовит
+привязки при проектировании. Сценарии исполняются на выбранном устройстве.
+Схема ниже — целевая. В этапе 1 реализуется ветка CAN, затем добавляется радио.
+
 ```text
-ESPHome entities / automations / HA API
+LVGL + touch       HA Native API (optional)
+       \             /
+  ESPHome entities / automations
               |
 LightHub protocol core — registry — router
               |
@@ -9,6 +16,15 @@ LightHub protocol core — registry — router
  CAN adapter       ESP-NOW adapter
  ESPHome CAN API   Packet Interface
 ```
+
+В [профиле локальной панели](LOCAL_PANEL.md) оба направления замкнуты на ESP32:
+касание → локальная automation → адресная команда CAN; статус CAN → локальная
+сущность → перерисовка LVGL. Отрисовка не вызывает команду. Панели являются
+клиентами общей шины, поэтому ограничение «один мост CAN ↔ радио» из
+[ROUTING.md](ROUTING.md) не ограничивает число панелей. Драйверы дисплея
+и touch, страницы и виджеты остаются на стороне ESPHome; протокол и
+компонент `lighthub` не зависят от LVGL.
+
 Protocol Core сохраняет command/status/config/stream semantics. Transport не интерпретирует item commands. CAN adapter сохраняет ID/DLC/RTR/payload и legacy scheduling. Radio adapter использует Packet Interface link/layers, не raw espnow и не entity_transport. MAC, Packet Interface peer identity и deviceId — разные пространства имен. Registry хранит явные привязки и last-seen. Callback копирует данные в owned buffer синхронно, затем enqueue; обработка в loop. Bounded queues, без blocking/delay и неограниченных allocations. Отдельные ошибки framing, peer, route, queue, transport, reliability, application timeout. MAC send success не означает delivery или исполнение команды. LightHub firmware реализует совместимую сторону Packet Interface; не предполагать автоматическую совместимость.
 
 
