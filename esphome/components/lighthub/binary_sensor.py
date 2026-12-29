@@ -6,6 +6,7 @@ from esphome.types import ConfigType
 from . import (
     CONF_VALUE_TYPE,
     ITEM_COMMON_SCHEMA,
+    LighthubItemListener,
     STATUS_FILTER_SCHEMA,
     VALUE_TYPES,
     lighthub_ns,
@@ -13,7 +14,7 @@ from . import (
 )
 
 LighthubBinarySensor = lighthub_ns.class_(
-    "LighthubBinarySensor", binary_sensor.BinarySensor
+    "LighthubBinarySensor", binary_sensor.BinarySensor, LighthubItemListener
 )
 
 CONFIG_SCHEMA = (

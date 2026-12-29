@@ -1,0 +1,44 @@
+# Standalone bench with external SPI modules and an external CAN transceiver.
+substitutions:
+  remote_id: "21"
+  relay_id: "1"
+  relay_name: Hall light
+  components_path: ../components
+  can_rx: GPIO4
+  can_tx: GPIO5
+
+packages:
+  transport: !include ../packages/panel-can.yaml
+  relay_panel: !include ../packages/panel-relay.yaml
+
+esphome:
+  name: lighthub-panel
+
+esp32:
+  board: esp32-s3-devkitc-1
+  framework:
+    type: esp-idf
+
+spi:
+  clk_pin: GPIO12
+  mosi_pin: GPIO11
+  miso_pin: GPIO13
+
+display:
+  - platform: mipi_spi
+    model: ILI9341
+    cs_pin: GPIO10
+    dc_pin: GPIO9
+    reset_pin: GPIO14
+    auto_clear_enabled: false
+    update_interval: never
+
+touchscreen:
+  - platform: xpt2046
+    cs_pin: GPIO16
+    interrupt_pin: GPIO17
+    calibration:
+      x_min: 200
+      x_max: 3900
+      y_min: 200
+      y_max: 3900

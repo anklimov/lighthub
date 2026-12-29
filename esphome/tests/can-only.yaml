@@ -32,6 +32,41 @@ lighthub:
   controller_id: 12
   status_timeout: 120s
   heartbeat_interval: 30s
+  devices:
+    - controller_id: 21
+      mac: "DE:54:71:48:17:2E"
+    - controller_id: 22
+  on_device_online:
+    - if:
+        condition:
+          lighthub.device_in_app:
+            lighthub_id: lh_bus
+            controller_id: !lambda return controller_id;
+        then:
+          - logger.log: "Application online"
+  on_device_offline:
+    - logger.log: "Offline"
+  on_device_mode_change:
+    - logger.log: "Mode changed"
+  on_device_conflict:
+    - logger.log: "Address conflict"
+  on_device_restart:
+    - lighthub.refresh:
+        lighthub_id: lh_bus
+        controller_id: !lambda return controller_id;
+        item_id: 1
+  on_item_status:
+    - if:
+        condition:
+          and:
+            - lighthub.item_available: hall_light
+            - lighthub.route_available: {lighthub_id: lh_bus, controller_id: 21}
+            - lighthub.device_online: {lighthub_id: lh_bus, controller_id: 21}
+            - lighthub.has_capability: {lighthub_id: lh_bus, controller_id: 21, mask: 1}
+        then:
+          - lambda: ESP_LOGI("bench", "Status from %u", x.source_device);
+  on_command_failed:
+    - lambda: ESP_LOGW("bench", "Rejected %u/%u", controller_id, item_id);
 
 switch:
   - platform: lighthub
@@ -41,6 +76,8 @@ switch:
     controller_id: 21
     item_id: 1
     send_suffix: cmd
+    on_item_stale:
+      - logger.log: "Hall light stale"
 
 sensor:
   - platform: lighthub
@@ -70,6 +107,7 @@ button:
 number:
   - platform: lighthub
     name: Hall thermostat setpoint
+    require_fresh_status: true
     lighthub_id: lh_bus
     controller_id: 21
     item_id: 5

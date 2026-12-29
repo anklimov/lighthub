@@ -40,7 +40,8 @@ enum metricType {
   GW = 4,
   DNS = 5,
   UpTime = 6,
-  Salt = 7
+  Salt = 7,
+  FreeHeap = 8
 };
 
 /** System commands accepted in sysCmd frames. */
@@ -65,7 +66,9 @@ enum CapabilityFlag : uint32_t {
   CAP_LOOKUP_CLIENT = 1UL << 2,
   CAP_LOOKUP_SERVER = 1UL << 3,
   CAP_CONFIG_CLIENT = 1UL << 4,
-  CAP_CONFIG_SERVER = 1UL << 5
+  CAP_CONFIG_SERVER = 1UL << 5,
+  CAP_OTA_ENTER = 1UL << 6,
+  CAP_OTA_BOOT = 1UL << 8
 };
 
 /** itemCmd storage types (legacy ST_* values). */
@@ -189,6 +192,37 @@ inline bool encodeItemAddress(uint16_t item, uint8_t subItem, uint16_t &subj) {
 inline bool decodeItemAddress(uint16_t subj, uint16_t &item, uint8_t &subItem) {
   item = static_cast<uint16_t>((subj >> 6) & 0x03FFU);
   subItem = static_cast<uint8_t>(subj & 0x3FU);
+  return true;
+}
+
+// Optional lookupMAC request extension. Replies always carry just the MAC;
+// their configuration CRC lives in the identifier, not in bytes 6 and 7.
+static const uint8_t LOOKUP_MAC_DLC = 6;
+static const uint8_t LOOKUP_EXTENDED_DLC = 8;
+enum class LookupMode : uint8_t { App = 0, Boot = 1, Recovery = 2 };
+
+struct LookupInfo {
+  uint8_t target;
+  LookupMode mode;
+  bool otaCapable;
+};
+
+inline bool encodeLookupRequest(const uint8_t mac[6], const LookupInfo &info, uint8_t out[8]) {
+  const uint8_t mode = static_cast<uint8_t>(info.mode);
+  if (mode > 2) return false;
+  memcpy(out, mac, LOOKUP_MAC_DLC);
+  out[6] = info.target;
+  out[7] = static_cast<uint8_t>(0x10 | (info.otaCapable ? 4 : 0) | mode);
+  return true;
+}
+
+// False means no usable extension. The MAC may still be a valid legacy lookup.
+inline bool decodeLookupInfo(const uint8_t *data, size_t len, LookupInfo &info) {
+  if (len != LOOKUP_EXTENDED_DLC || (data[7] & 0xF8) != 0x10 || (data[7] & 3) == 3)
+    return false;
+  info.target = data[6];
+  info.mode = static_cast<LookupMode>(data[7] & 3);
+  info.otaCapable = (data[7] & 4) != 0;
   return true;
 }
 

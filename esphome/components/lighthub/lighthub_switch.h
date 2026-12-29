@@ -14,7 +14,7 @@ class LighthubSwitch final : public switch_::Switch, public LighthubItemListener
 
  protected:
   void write_state(bool state) override {
-    if (this->parent_ == nullptr) {
+    if (!this->can_write_()) {
       return;
     }
     const uint8_t command = state ? COMMAND_ON : COMMAND_OFF;

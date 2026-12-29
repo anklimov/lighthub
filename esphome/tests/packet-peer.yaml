@@ -1,0 +1,61 @@
+# ESPHome <-> ESPHome link test only. Build twice with reciprocal station MACs.
+# No LightHub frames, CAN or actuator. See PACKET_INTERFACE_PROFILE.md.
+substitutions:
+  node_name: lh-pi-a
+  peer_mac: "02:00:00:00:00:12"
+
+esphome:
+  name: ${node_name}
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          auto *link = id(bench_pi).top();
+          link->add_on_session_state_callback([](bool connected) {
+            ESP_LOGI("bench", "session %s", connected ? "up" : "down");
+          });
+          link->add_packet_interface_listener([](const packet_interface::PacketBuffer &data,
+                                                 const packet_interface::PacketMetaData &) {
+            uint8_t bytes[4];
+            if (data.size() != sizeof(bytes) || data.copy_to(bytes, sizeof(bytes)) != sizeof(bytes)
+                || bytes[0] != 'P' || bytes[1] != 'I') {
+              ESP_LOGW("bench", "Unexpected test packet");
+              return;
+            }
+            ESP_LOGI("bench", "rx seq=%u", unsigned(bytes[2] | (bytes[3] << 8)));
+          });
+
+esp32:
+  board: esp32-s3-devkitc-1
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO
+
+espnow:
+  channel: 6
+  auto_add_peer: false
+  peers: ["${peer_mac}"]
+
+packet_interface:
+  - platform: espnow
+    id: bench_pi
+    peer_address: "${peer_mac}"
+    encryption:
+      key: !secret lighthub_bench_key
+      rolling_code_enable: true
+    reliability:
+      type: hdlc
+    session:
+
+interval:
+  - interval: 5s
+    then:
+      - lambda: |-
+          static uint16_t seq = 0;
+          ++seq;
+          const uint8_t bytes[] = {'P', 'I', uint8_t(seq), uint8_t(seq >> 8)};
+          const packet_interface::PacketBuffer data(bytes, sizeof(bytes));
+          const bool queued = id(bench_pi).top()->send_to_interface(data, {});
+          ESP_LOGI("bench", "tx seq=%u %s", unsigned(seq), queued ? "queued" : "rejected");

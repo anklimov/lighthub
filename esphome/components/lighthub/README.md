@@ -5,7 +5,9 @@ Target: **ESPHome 2026.12.2**. Wire contract: **LightHub protocol 1.1**
 `protocol/lighthub_protocol.h`).
 
 [Home Assistant bench instructions (Russian)](../../README.md) ·
-[Ready-to-copy Device Builder YAML](../../lighthub-can.yaml)
+[Device Builder YAML](../../lighthub-can.yaml) ·
+[Waveshare LVGL panel](../../lighthub-panel.yaml) ·
+[Concept 1.2](../../lighthub-esphome-requirements-v1.1/README.md)
 
 ## Implemented scope
 
@@ -19,13 +21,15 @@ CAN-only command/status gateway and native ESPHome entities:
 - handles `capabilities` requests directed to the local controller ID and
   caches remote capability responses in a bounded table;
 - sends `UpTime` heartbeat metric when a local `controller_id` is configured;
+- monitors configured devices passively, observes discovery, uptime, heap,
+  maintenance modes and address conflicts; schedules bounded status refreshes;
 - rejects RTR, standard IDs, reserved identifier bits, malformed lengths and
   broadcasts for commands/query.
 
 Not implemented in this stage: ESP-NOW/Packet Interface, dual gateway,
-streaming/config transfer, discovery client, local LightHub item host,
+streaming/config transfer, active address assignment, local LightHub item host,
 OTA/admin/raw actions, command-execution acknowledgement. See
-`protocol/README.md` and the v1.1 requirements for the planned later stages.
+[implementation plan](../../lighthub-esphome-requirements-v1.1/IMPLEMENTATION_BASELINE.md).
 
 ## YAML
 
@@ -52,14 +56,25 @@ lighthub:
   controller_id: 12        # optional local source ID; 0 disables responses/heartbeat
   status_timeout: 120s
   heartbeat_interval: 30s
+  devices:
+    - controller_id: 21
+      device_timeout: 90s
+      # mac: "DE:54:71:48:17:2E"  # Wait for the master's matching lookup reply.
+  on_device_restart:
+    - lighthub.refresh:
+        lighthub_id: lh_bus
+        controller_id: !lambda return controller_id;
+        item_id: 1
 
 switch:
   - platform: lighthub
+    id: hall_light
     name: Hall light
     lighthub_id: lh_bus
     controller_id: 21     # remote LightHub device
     item_id: 1
     send_suffix: cmd
+    require_fresh_status: true
 
 sensor:
   - platform: lighthub
@@ -87,6 +102,60 @@ number:
 `esphome/tests/can-only.yaml` is a compile fixture for all platforms and
 actions, without Wi-Fi. Use `esphome/lighthub-can.yaml` for Home Assistant.
 
+## Device monitoring and local automations
+
+`devices` is optional and scoped to this CAN bus. List every controller for
+which you need lifecycle events and address protection. Existing ID-only
+configurations without this list still work. IDs must be unique, remote and
+nonzero. A configured logical `mac` must be unique and requires a matching
+assignment before commands, reads or item reports are admitted. Do not set it
+for a static node that never uses discovery. A panel started after assignment
+must wait for the next observed reply if MAC pinning is enabled.
+
+Without a pin, operation by ID is possible immediately. On observing an
+assignment the component remembers the MAC for this boot. A different MAC at
+the same ID or the same MAC at a different ID latches a conflict. Correct
+the mapping and restart the panel. This detects observed inconsistencies;
+CAN does not authenticate senders. A request has no device ID; eight slots
+match requests to replies by MAC for 5 s. The response subject is the full
+configuration CRC. An unknown extension is not proof of application mode.
+Known boot/recovery blocks commands and reads until an explicit app lookup
+and matching assignment. The component never answers discovery.
+
+`device_timeout` defaults to 90 s; choose at least three heartbeat periods.
+Activity and channel state have independent clocks. A drop in `UpTime`,
+rediscovery, device timeout, detected bus-off or conflict clears previous
+item validity, capabilities and scheduled reads. A drop in the firmware's
+millis-based uptime at rollover also causes this conservative reset.
+`id(lh_bus).get_device(21)` returns a pointer or `nullptr` for unlisted IDs;
+check `has_uptime` / `has_heap` before reading `uptime` (s) / `free_heap` (B).
+These are last samples, not measurements refreshed by item reports.
+
+| Hook | Arguments / meaning |
+|---|---|
+| `on_device_online`, `on_device_offline` | `controller_id` on monitored activity transitions |
+| `on_device_restart`, `on_device_mode_change`, `on_device_conflict` | `controller_id`; inspect `get_device()` for details |
+| `on_item_status` | `x` by value: `source_device`, `item`, `subitem`, `suffix`, `command`, `arg_type`, `parameter`, `cmd_effect`, `cmd_param`, `received_ms`. All accepted reports, including unmapped channels and repeated values; filter before acting. |
+| `on_item_stale` | On a mapped switch, sensor, binary_sensor or number; once when valid status becomes stale |
+| `on_command_failed` | `controller_id`, `item_id`; synchronous local rejection, not a delivery timeout. Do not retry commands here. |
+
+```yaml
+condition:
+  and:
+    - lighthub.item_available: hall_light
+    - lighthub.device_online: {lighthub_id: lh_bus, controller_id: 21}
+    - lighthub.route_available: {lighthub_id: lh_bus, controller_id: 21}
+```
+
+`device_online` means recent activity, even from a bootloader. `device_in_app`
+requires an explicit app observation and online state. `route_available`
+checks transport and addressing, not freshness or delivery. `has_capability`
+takes the same arguments plus a `mask` (all bits required, e.g. `1` for query).
+`item_available` uses the last matching, decodable status for that entity.
+`require_fresh_status: true` on `switch` / `number` enforces validity at write
+time, including monitored device freshness. Default false for legacy setups.
+Action-only bindings have no associated entity; guard them in the automation.
+
 ## Entity mapping
 
 All entities require explicit `controller_id`, `item_id`, optional `subitem`
@@ -111,7 +180,7 @@ Entities are **observed state only**: write/control never publishes optimistic
 state. Status reports from the device update the entity; a command only proves
 that the CAN driver accepted a frame for TX (not delivery or execution).
 
-### Freshness limitation
+### Freshness and Native API
 
 Each mapping tracks its own last valid status and `status_timeout`:
 
@@ -121,14 +190,13 @@ Each mapping tracks its own last valid status and `status_timeout`:
   OFF/zero value.
 
 ESPHome 2026.12.2 exposes no per-entity unavailable flag on the native API for
-all these domains. A dedicated item-valid diagnostic entity/trigger is still
-required for HA-level unavailable indication; current limitations are not
-hidden by fake values.
+all these domains. The [HA example](../../lighthub-can.yaml) publishes separate
+diagnostic entities for device activity, relay freshness, conflict and metrics.
 
 ## Actions
 
-Actions are synchronous. Address and payload values are templatable; `value_type`
-is static. Set `tx_enqueue_timeout: 0ms` on `esp32_can` for nonblocking TX.
+Actions submit work synchronously. `refresh` schedules reads in the component
+loop. `value_type` is static. Set `tx_enqueue_timeout: 0ms` on `esp32_can`.
 
 ```yaml
 api:
@@ -148,7 +216,13 @@ api:
             suffix: cmd
 ```
 
+- `lighthub.refresh`: `controller_id`, `item_id` (both templatable), optional
+  `suffix` (0, `cmd` or `set`). Only root items. Up to eight pending reads;
+  duplicates coalesce. One probe per queued group on a controller. Require
+  a new compatible capability response within 1.5 s, then query. At most
+  one scheduled TX per 100 ms. No polling unless scheduled by the caller.
 - `lighthub.request_capabilities`: sends targeted capabilities request.
+  The cache holds eight responses for at most 120 s.
 - `lighthub.request_status`: sends `itemQuery` only if cached capabilities
   advertise `CAP_ITEM_QUERY`; immediately refuses unknown/unsupported peers.
 - `lighthub.send_command`: sends legacy itemCommand; target 0 (broadcast) is
@@ -160,6 +234,10 @@ api:
 
 No action retry or external application ACK is added. Repeated TOGGLE and
 repeated identical status frames are delivered without fingerprint dedupe.
+The component RX ring holds 16 frames and drains up to eight per loop.
+Config and OTA traffic are filtered before enqueue. `get_counters()` exposes
+`rx_queue_dropped`, `filtered`, `bus_off`, `conflicts`, `refresh_dropped`
+and TX/validation counters. Hardware/driver RX queues have their own limits.
 
 ## Verification
 
@@ -176,6 +254,7 @@ clang++ -std=c++17 -Wall -Wextra -Werror -Iesphome/tests/host \
 # ESPHome 2026.12.2
 esphome config esphome/tests/can-only.yaml
 esphome compile esphome/tests/can-only.yaml
+esphome compile esphome/lighthub-panel.yaml esphome/tests/panel-can.yaml
 
 ~/.platformio/penv/bin/pio run -e esp32-wifi -e lighthub21 -e stm32-noip
 ```

@@ -73,6 +73,7 @@ template<typename... Ts> class SetValueAction final : public Action<Ts...> {
     const float value = this->value_.value(x...);
     if (!encode_numeric_value(this->value_type_, value, arg_type, parameter)) {
       ESP_LOGW(LH_TAG, "lighthub.set_value: %f cannot be encoded", value);
+      this->parent_->command_failed(this->controller_id_.value(x...), this->item_id_.value(x...));
       return;
     }
     this->parent_->send_command(this->controller_id_.value(x...), this->item_id_.value(x...),

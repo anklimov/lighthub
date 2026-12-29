@@ -6,6 +6,7 @@ using namespace esphome;
 using namespace esphome::lighthub;
 
 struct Relay : LighthubItemListener {
+  using LighthubItemListener::can_write_;
   bool state{false};
   int updates{0};
   bool handle_status(const StatusEvent &event) override {
@@ -15,6 +16,185 @@ struct Relay : LighthubItemListener {
     return true;
   }
 };
+
+static constexpr canbus::CanFrame STATUS{0x1115007F, true, false, 8, {COMMAND_OFF}};
+static constexpr canbus::CanFrame CAPS{0x1A150000, true, false, 8, {1, 1, CAP_ITEM_QUERY}};
+static constexpr canbus::CanFrame APP{0x02000000, true, false, 8, {2, 3, 4, 5, 6, 7, 42, 0x14}};
+static constexpr canbus::CanFrame ASSIGN{0x1215ABCD, true, false, 6, {2, 3, 4, 5, 6, 7}};
+
+struct Bench {
+  canbus::Canbus bus;
+  LighthubComponent hub;
+  Relay relay;
+  int stale{0}, rejected{0}, reports{0};
+  std::vector<DeviceEvent> events;
+
+  explicit Bench(uint64_t mac = 0) {
+    now_ms = 100;
+    hub.set_canbus(&bus);
+    hub.monitor_device(21, mac, 3000);
+    hub.monitor_device(22, 0, 3000);
+    hub.set_status_timeout_ms(1000);
+    hub.setup();
+    relay.set_parent(&hub);
+    relay.set_controller_id(21);
+    relay.set_item_id(1);
+    relay.set_require_fresh_status(true);
+    relay.setup_binding();
+    relay.add_stale_callback([this]() { ++stale; });
+    hub.add_command_failed_callback([this](uint32_t dev, uint32_t item) {
+      assert(dev == 21 && item == 1);
+      ++rejected;
+    });
+    hub.add_device_callback([this](DeviceEvent event, uint8_t dev) {
+      if (dev == 21)
+        events.push_back(event);
+    });
+    hub.add_status_callback([this](StatusEvent event) {
+      assert(event.source_device == 21 && event.item == 1);
+      ++reports;
+    });
+  }
+  void receive(const canbus::CanFrame &frame) {
+    bus.receive(frame);
+    hub.loop();
+  }
+};
+
+static void test_discovery() {
+  Bench b(0x020304050607ULL);
+  const auto *node = b.hub.get_device(21);
+  b.receive(STATUS);
+  assert(!b.relay.can_write_() && b.rejected == 1 && b.reports == 0);
+  assert(!b.hub.request_capabilities(21) && !b.hub.route_available(21));
+  auto legacy = APP;
+  legacy.can_data_length_code = 6;
+  b.receive(legacy);
+  b.receive(ASSIGN);
+  assert(node->identified && node->config_crc == 0xABCD && !node->mode_known);
+  assert(b.hub.device_online(21) && !b.hub.device_in_app(21) && b.bus.sent.empty());
+  b.receive(STATUS);
+  b.receive(CAPS);
+  assert(b.relay.can_write_() && b.hub.has_capability(21, CAP_ITEM_QUERY));
+  auto boot = APP;
+  boot.data[7] = 0x15;
+  b.receive(boot);
+  assert(node->maintenance() && !b.relay.can_write_() && b.stale == 1);
+  assert(!b.hub.has_capability(21, CAP_ITEM_QUERY));
+  assert(!b.hub.send_command(21, 1, 63, 1, COMMAND_ON, 0, 0));
+  b.receive(ASSIGN);
+  b.receive(STATUS);
+  b.receive(CAPS);
+  assert(!b.relay.has_fresh_status() && !b.hub.refresh(21, 1, 0));
+  boot.data[7] = 0x16;
+  b.receive(boot);
+  b.receive(ASSIGN);
+  assert(node->lookup.mode == LookupMode::Recovery);
+  b.receive(legacy);
+  b.receive(ASSIGN);
+  assert(node->maintenance());  // no downgrade to app by a legacy request
+  b.receive(APP);
+  now_ms += 5001;
+  b.receive(ASSIGN);
+  assert(node->maintenance());  // expired correlation
+  b.receive(APP);
+  b.receive(ASSIGN);
+  assert(b.hub.device_in_app(21) && node->lookup.target == 42 && node->lookup.otaCapable);
+  assert(!b.relay.has_fresh_status() && !b.hub.has_capability(21, CAP_ITEM_QUERY));
+  b.receive(STATUS);
+  assert(b.relay.can_write_());
+  b.receive({0x1A150000, true, false, 8, {1, 1, 4, 1}});
+  assert(node->maintenance() && !b.relay.has_fresh_status());
+  b.receive({0x1215ABCD, true, false, 6, {2, 3, 4, 5, 6, 8}});
+  b.receive(ASSIGN);
+  assert(node->conflict && b.hub.get_counters().conflicts == 1);
+  assert(!b.hub.route_available(21) && b.hub.route_available(22));
+  assert(b.bus.sent.empty());
+
+  Bench unpinned;
+  unpinned.receive(ASSIGN);
+  assert(!unpinned.hub.device_online(21));  // a reply alone came from the master
+  unpinned.receive({0x1216FFFF, true, false, 6, {2, 3, 4, 5, 6, 7}});
+  assert(unpinned.hub.get_device(21)->conflict && unpinned.hub.get_device(22)->conflict);
+}
+
+static void test_liveness() {
+  Bench b;
+  const auto *node = b.hub.get_device(21);
+  b.receive(STATUS);
+  b.receive(STATUS);
+  assert(b.events.size() == 1 && b.events.back() == DeviceEvent::ONLINE && b.reports == 2);
+  now_ms += 1001;
+  b.receive({0x16150006, true, false, 4, {20}});
+  b.receive({0x16150008, true, false, 4, {0, 0, 1, 0}});
+  assert(b.stale == 1 && !b.relay.can_write_() && b.hub.device_online(21));
+  assert(node->has_heap && node->free_heap == 65536 && node->has_uptime && node->uptime == 20);
+  b.receive(STATUS);
+  b.receive(CAPS);
+  b.receive({0x16150006, true, false, 4, {1}});
+  assert(b.events.back() == DeviceEvent::RESTART && b.stale == 2 && !node->has_heap);
+  assert(!b.hub.has_capability(21, CAP_ITEM_QUERY) && !b.relay.has_fresh_status());
+  b.hub.set_status_timeout_ms(60000);
+  b.receive(STATUS);
+  now_ms += 3000;
+  b.hub.loop();
+  assert(b.events.back() == DeviceEvent::OFFLINE && b.stale == 3 && !b.relay.can_write_());
+  b.receive(STATUS);
+  b.receive(CAPS);
+  assert(b.hub.refresh(21, 1, 0));
+  b.bus.status.bus_off = true;
+  assert(!b.hub.route_available(21));
+  b.hub.loop();
+  assert(!b.hub.has_capability(21, 1) && b.stale == 4 && !b.hub.device_online(21));
+  b.bus.receive(STATUS);
+  b.bus.status.bus_off = false;
+  b.hub.loop();
+  assert(!b.relay.can_write_() && b.bus.sent.empty());
+  b.receive(STATUS);
+  assert(b.relay.can_write_() && b.hub.get_counters().bus_off == 1);
+}
+
+static void test_traffic() {
+  Bench b;
+  for (int i = 0; i < 100; ++i) {
+    b.bus.receive({0x03150001, true, false, 8, {}});
+    b.bus.receive({0x04150001, true, false, 8, {}});
+  }
+  b.receive(STATUS);
+  assert(b.relay.can_write_() && b.hub.get_counters().filtered == 200);
+  for (size_t i = 0; i <= LighthubComponent::RX_QUEUE_SIZE; ++i)
+    b.bus.receive(STATUS);
+  assert(b.hub.get_counters().rx_queue_dropped == 1 && b.reports == 1);
+  b.hub.loop();
+  assert(b.reports == 9);
+  b.hub.loop();
+  assert(b.reports == 17);
+  b.receive(CAPS);
+  assert(!b.hub.refresh(21, 1, SUFFIX_VAL));
+  assert(b.hub.refresh(21, 1, 0) && b.hub.refresh(21, 1, 0) && b.hub.refresh(21, 2, 2));
+  b.hub.loop();
+  assert(b.bus.sent.size() == 1 && b.bus.sent.back().can_id == 0x0A150000);
+  now_ms += 100;
+  b.hub.loop();
+  assert(b.bus.sent.size() == 1);  // pre-probe cache is insufficient, even in the same ms
+  b.receive(CAPS);
+  assert(b.bus.sent.size() == 2 && b.bus.sent.back().can_id == 0x0915007F);
+  now_ms += 100;
+  b.hub.loop();
+  assert(b.bus.sent.size() == 3 && b.bus.sent.back().can_id == 0x091500BF && b.bus.sent.back().data[0] == 2);
+  now_ms += 100;
+  assert(b.hub.refresh(22, 1, 0));
+  b.hub.loop();
+  now_ms += 1500;
+  b.hub.loop();
+  assert(b.bus.sent.size() == 4 && b.bus.sent.back().can_id == 0x0A160000);
+  now_ms = UINT32_MAX - 100;
+  b.receive({0x1A170000, true, false, 8, {1, 1, 1}});
+  now_ms += 101;
+  assert(b.hub.has_capability(23, 1));
+  now_ms += LighthubComponent::CAPABILITIES_TTL_MS;
+  assert(!b.hub.has_capability(23, 1));
+}
 
 int main() {
   canbus::Canbus bus;
@@ -81,5 +261,8 @@ int main() {
   bus.result = canbus::ERROR_FAIL;
   assert(!hub.send_command(21, 1, 63, 1, COMMAND_OFF, 0, 0));
   assert(hub.get_counters().tx_errors == 1 && relay.state);
+  test_discovery();
+  test_liveness();
+  test_traffic();
   std::puts("PASS: LightHub gateway with simulated CAN and clock");
 }

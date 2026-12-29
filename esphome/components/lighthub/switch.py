@@ -4,15 +4,17 @@ import esphome.config_validation as cv
 from esphome.types import ConfigType
 
 from . import (
+    CONF_REQUIRE_FRESH_STATUS,
     CONF_SEND_SUFFIX,
     ITEM_COMMON_SCHEMA,
+    LighthubItemListener,
     STATUS_FILTER_SCHEMA,
     lighthub_ns,
     setup_lighthub_item,
     validate_suffix,
 )
 
-LighthubSwitch = lighthub_ns.class_("LighthubSwitch", switch.Switch)
+LighthubSwitch = lighthub_ns.class_("LighthubSwitch", switch.Switch, LighthubItemListener)
 
 CONFIG_SCHEMA = (
     switch.switch_schema(
@@ -25,6 +27,7 @@ CONFIG_SCHEMA = (
     .extend(
         {
             cv.Optional(CONF_SEND_SUFFIX, default="cmd"): validate_suffix,
+            cv.Optional(CONF_REQUIRE_FRESH_STATUS, default=False): cv.boolean,
         }
     )
 )

@@ -125,6 +125,8 @@ class LighthubItemListener : public LighthubListener {
   void set_controller_id(uint8_t controller_id) { this->controller_id_ = controller_id; }
   void set_item_id(uint16_t item_id) { this->item_id_ = item_id; }
   void set_subitem(uint8_t subitem) { this->subitem_ = subitem; }
+  void set_require_fresh_status(bool value) { this->require_fresh_status_ = value; }
+  void add_stale_callback(std::function<void()> cb) { this->stale_callbacks_.push_back(cb); }
   void set_suffix_filter(bool enabled, uint8_t suffix) {
     this->suffix_filter_enabled_ = enabled;
     this->suffix_filter_ = suffix;
@@ -147,9 +149,18 @@ class LighthubItemListener : public LighthubListener {
     if (!this->handle_status(event)) {
       return;
     }
-    this->last_status_ms_ = millis();
+    this->last_status_ms_ = event.received_ms;
     this->has_seen_status_ = true;
     this->stale_ = false;
+  }
+
+  void on_lighthub_reset(uint8_t device) override {
+    if (!this->stale_ && (device == 0 || device == this->controller_id_)) {
+      this->stale_ = true;
+      this->handle_stale();
+      for (auto &callback : this->stale_callbacks_)
+        callback();
+    }
   }
 
   void on_lighthub_poll(uint32_t now) override {
@@ -158,14 +169,30 @@ class LighthubItemListener : public LighthubListener {
     }
     const uint32_t timeout = this->parent_->get_status_timeout_ms();
     if (timeout != 0 && now - this->last_status_ms_ > timeout) {
-      this->stale_ = true;
-      this->handle_stale();
+      this->on_lighthub_reset(this->controller_id_);
     }
   }
 
-  bool has_fresh_status() const { return this->has_seen_status_ && !this->stale_; }
+  bool has_fresh_status() const {
+    if (!this->has_seen_status_ || this->stale_)
+      return false;
+    const uint32_t timeout = this->parent_->get_status_timeout_ms();
+    return timeout == 0 || millis() - this->last_status_ms_ <= timeout;
+  }
 
  protected:
+  bool can_write_() const {
+    if (!this->parent_)
+      return false;
+    if (!this->require_fresh_status_)
+      return true;
+    const auto *device = this->parent_->get_device(this->controller_id_);
+    if (this->has_fresh_status() && (!device || device->online(millis())))
+      return true;
+    this->parent_->command_failed(this->controller_id_, this->item_id_);
+    return false;
+  }
+
   virtual bool handle_status(const StatusEvent &event) = 0;
   virtual void handle_stale() {}
 
@@ -175,9 +202,11 @@ class LighthubItemListener : public LighthubListener {
   uint8_t subitem_{63};
   uint8_t suffix_filter_{0};
   bool suffix_filter_enabled_{false};
+  bool require_fresh_status_{false};
   bool has_seen_status_{false};
   bool stale_{true};
   uint32_t last_status_ms_{0};
+  std::vector<std::function<void()>> stale_callbacks_;
 };
 
 }  // namespace esphome::lighthub

@@ -1,0 +1,191 @@
+# Shared local UI. The board package owns display/touch; the entry point owns wiring and target.
+substitutions:
+  button_x: "55"
+  button_width: "100"
+  button_height: "72"
+  feedback_y: "64"
+  panel_font: montserrat_18
+
+esphome:
+  on_boot:
+    priority: -100
+    then:
+      - delay: !lambda return 1500 + (random_uint32() % 1500);
+      - script.execute: read_relay
+
+logger:
+  level: INFO
+
+external_components:
+  - source:
+      type: local
+      path: ${components_path}
+    components: [lighthub]
+
+lighthub:
+  id: lh_bus
+  controller_id: 0
+  status_timeout: 120s
+  devices:
+    - controller_id: ${remote_id}
+      device_timeout: 90s
+  on_command_failed:
+    - lambda: |-
+        if (controller_id == ${remote_id} && item_id == ${relay_id}) id(tx_failed) = true;
+  on_device_restart:
+    - script.execute: read_relay
+  on_device_mode_change:
+    - if:
+        condition:
+          lighthub.device_in_app:
+            lighthub_id: lh_bus
+            controller_id: ${remote_id}
+        then:
+          - script.execute: read_relay
+
+switch:
+  - platform: lighthub
+    id: relay
+    internal: true
+    lighthub_id: lh_bus
+    controller_id: ${remote_id}
+    item_id: ${relay_id}
+    send_suffix: cmd
+    require_fresh_status: true
+
+lvgl:
+  buffer_size: 12%
+  default_font: ${panel_font}
+  widgets:
+    - label:
+        align: TOP_MID
+        y: 20
+        text: "${relay_name}"
+    - label:
+        id: observed
+        align: TOP_MID
+        y: 62
+        text: "No status"
+    - button:
+        id: turn_on_btn
+        align: CENTER
+        x: -${button_x}
+        width: ${button_width}
+        height: ${button_height}
+        state:
+          disabled: true
+        widgets:
+          - label: {align: CENTER, text: "ON"}
+        on_click:
+          - script.execute: {id: set_relay, desired: true}
+    - button:
+        id: turn_off_btn
+        align: CENTER
+        x: ${button_x}
+        width: ${button_width}
+        height: ${button_height}
+        state:
+          disabled: true
+        widgets:
+          - label: {align: CENTER, text: "OFF"}
+        on_click:
+          - script.execute: {id: set_relay, desired: false}
+    - label:
+        id: feedback
+        align: CENTER
+        y: ${feedback_y}
+        text: ""
+    - button:
+        align: BOTTOM_MID
+        y: -16
+        width: 210
+        height: 50
+        widgets:
+          - label: {align: CENTER, text: "Refresh"}
+        on_click:
+          - script.execute: read_relay
+
+globals:
+  - id: tx_failed
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+
+script:
+  - id: read_relay
+    mode: single
+    then:
+      - lighthub.refresh:
+          lighthub_id: lh_bus
+          controller_id: ${remote_id}
+          item_id: ${relay_id}
+      - delay: 2s
+
+  - id: set_relay
+    mode: single
+    parameters:
+      desired: bool
+    then:
+      - if:
+          condition:
+            and:
+              - lighthub.item_available: relay
+              - lighthub.device_online: {lighthub_id: lh_bus, controller_id: "${remote_id}"}
+              - lambda: return id(relay).state != desired;
+          then:
+            - lambda: id(tx_failed) = false;
+            - lvgl.label.update: {id: feedback, text: "Waiting for status"}
+            - if:
+                condition:
+                  lambda: return desired;
+                then:
+                  - switch.turn_on: relay
+                else:
+                  - switch.turn_off: relay
+            - wait_until:
+                condition:
+                  lambda: return id(tx_failed) || !id(relay).has_fresh_status() || id(relay).state == desired;
+                timeout: 3s
+            - if:
+                condition:
+                  lambda: return id(tx_failed) || !id(relay).has_fresh_status() || id(relay).state != desired;
+                then:
+                  - lvgl.label.update:
+                      id: feedback
+                      text: !lambda |-
+                        return std::string(id(tx_failed) ? "Not sent" : "Not confirmed");
+                  - delay: 3s
+            - lvgl.label.update: {id: feedback, text: ""}
+
+interval:
+  - interval: 45s
+    then:
+      - script.execute: read_relay
+  # Rendering is local only. An incoming status (including one from a wall switch)
+  # must never cause another command. The first valid OFF is distinct from startup.
+  - interval: 150ms
+    then:
+      - lambda: |-
+          static const char *previous = nullptr;
+          static bool was_busy = false;
+          static bool was_off = false;
+          const auto *node = id(lh_bus).get_device(${remote_id});
+          const bool off = !id(lh_bus).transport_available();
+          if (was_off && !off) id(read_relay).execute();
+          was_off = off;
+          const bool fresh = id(lh_bus).device_online(${remote_id}) && id(relay).has_fresh_status();
+          const bool on = id(relay).state;
+          const bool busy = id(set_relay).is_running();
+          const char *message = "No fresh status";
+          if (off) message = "Link down";
+          else if (node->conflict) message = "Address conflict";
+          else if (node->maintenance())
+            message = node->lookup.mode == lighthub_protocol::LookupMode::Boot ? "Bootloader" : "Recovery";
+          else if (node->blocked()) message = "Waiting for ID";
+          else if (fresh) message = on ? "ON" : "OFF";
+          if (message == previous && busy == was_busy) return;
+          previous = message;
+          was_busy = busy;
+          lv_label_set_text_static(id(observed), message);
+          lv_obj_set_state(id(turn_on_btn), LV_STATE_DISABLED, !fresh || busy || on);
+          lv_obj_set_state(id(turn_off_btn), LV_STATE_DISABLED, !fresh || busy || !on);

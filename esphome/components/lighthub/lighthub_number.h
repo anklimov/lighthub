@@ -15,13 +15,14 @@ class LighthubNumber final : public number::Number, public LighthubItemListener 
 
  protected:
   void control(float value) override {
-    if (this->parent_ == nullptr) {
+    if (!this->can_write_()) {
       return;
     }
     uint8_t arg_type = 0;
     uint32_t parameter = 0;
     if (!encode_numeric_value(this->value_type_, value, arg_type, parameter)) {
       ESP_LOGW(LH_TAG, "'%s': value %f cannot be encoded", LOG_STR_ARG(this->get_log_name()), value);
+      this->parent_->command_failed(this->controller_id_, this->item_id_);
       return;
     }
     if (!this->parent_->send_command(this->controller_id_, this->item_id_, this->subitem_, this->send_suffix_,

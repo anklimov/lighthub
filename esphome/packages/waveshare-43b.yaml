@@ -1,0 +1,33 @@
+# Waveshare ESP32-S3-Touch-LCD-4.3B-BOX (SKU 28141), not the original 4.3.
+# Uses the RGB pinout and CH422G LCD control lines of the 4.3 preset.
+esp32:
+  board: esp32-s3-devkitc-1
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+i2c:
+  sda: GPIO8
+  scl: GPIO9
+
+ch422g:
+  - id: expander
+
+display:
+  - platform: mipi_rgb
+    model: ESP32-S3-TOUCH-LCD-4.3
+    reset_pin: {ch422g: expander, number: 3}
+    enable_pin: {ch422g: expander, number: 2}
+    auto_clear_enabled: false
+    update_interval: never
+
+touchscreen:
+  - platform: gt911
+    interrupt_pin: GPIO4
+    reset_pin:
+      ch422g: expander
+      number: 1

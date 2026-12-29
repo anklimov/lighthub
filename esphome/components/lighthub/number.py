@@ -5,9 +5,11 @@ from esphome.const import CONF_MAX_VALUE, CONF_MIN_VALUE, CONF_STEP
 from esphome.types import ConfigType
 
 from . import (
+    CONF_REQUIRE_FRESH_STATUS,
     CONF_SEND_SUFFIX,
     CONF_VALUE_TYPE,
     ITEM_COMMON_SCHEMA,
+    LighthubItemListener,
     STATUS_FILTER_SCHEMA,
     VALUE_TYPES,
     _validate_number_bounds,
@@ -16,7 +18,7 @@ from . import (
     validate_suffix,
 )
 
-LighthubNumber = lighthub_ns.class_("LighthubNumber", number.Number)
+LighthubNumber = lighthub_ns.class_("LighthubNumber", number.Number, LighthubItemListener)
 
 NUMERIC_VALUE_TYPES = {key for key in VALUE_TYPES if key != "auto"}
 
@@ -30,6 +32,7 @@ CONFIG_SCHEMA = cv.All(
                 *NUMERIC_VALUE_TYPES, lower=True
             ),
             cv.Optional(CONF_SEND_SUFFIX, default="set"): validate_suffix,
+            cv.Optional(CONF_REQUIRE_FRESH_STATUS, default=False): cv.boolean,
             cv.Required(CONF_MIN_VALUE): cv.float_,
             cv.Required(CONF_MAX_VALUE): cv.float_,
             cv.Required(CONF_STEP): cv.positive_float,

@@ -22,6 +22,10 @@ CODEOWNERS = []
 CONF_LIGHTHUB_ID = "lighthub_id"
 CONF_CANBUS_ID = "canbus_id"
 CONF_CONTROLLER_ID = "controller_id"
+CONF_DEVICES = "devices"
+CONF_MAC = "mac"
+CONF_DEVICE_TIMEOUT = "device_timeout"
+CONF_REQUIRE_FRESH_STATUS = "require_fresh_status"
 CONF_ITEM_ID = "item_id"
 CONF_SUBITEM = "subitem"
 CONF_SUFFIX = "suffix"
@@ -33,6 +37,16 @@ CONF_COMMAND = "command"
 
 lighthub_ns = cg.esphome_ns.namespace("lighthub")
 LighthubComponent = lighthub_ns.class_("LighthubComponent", cg.Component)
+LighthubItemListener = lighthub_ns.class_("LighthubItemListener")
+StatusEvent = lighthub_ns.struct("StatusEvent")
+DeviceEvent = lighthub_ns.enum("DeviceEvent", is_class=True)
+DEVICE_EVENTS = {
+    "on_device_online": "ONLINE",
+    "on_device_offline": "OFFLINE",
+    "on_device_restart": "RESTART",
+    "on_device_mode_change": "MODE_CHANGE",
+    "on_device_conflict": "CONFLICT",
+}
 SendCommandAction = lighthub_ns.class_("SendCommandAction", automation.Action)
 SetValueAction = lighthub_ns.class_("SetValueAction", automation.Action)
 RequestStatusAction = lighthub_ns.class_("RequestStatusAction", automation.Action)
@@ -152,27 +166,66 @@ ITEM_COMMON_SCHEMA = cv.Schema(
 STATUS_FILTER_SCHEMA = cv.Schema(
     {
         cv.Optional(CONF_SUFFIX): validate_suffix,
+        cv.Optional("on_item_stale"): automation.validate_automation(),
     }
 )
 
-CONFIG_SCHEMA = cv.Schema(
+
+def validate_devices(config: ConfigType) -> ConfigType:
+    ids = {config[CONF_CONTROLLER_ID]}
+    macs = set()
+    for device in config[CONF_DEVICES]:
+        target = device[CONF_CONTROLLER_ID]
+        if target in ids:
+            raise cv.Invalid(f"Duplicate or local controller_id {target} in devices")
+        ids.add(target)
+        if not 0 < device[CONF_DEVICE_TIMEOUT].total_milliseconds <= 0x7FFFFFFF:
+            raise cv.Invalid("device_timeout must be between 1s and 2147483s")
+        if CONF_MAC in device:
+            mac = str(device[CONF_MAC])
+            if mac in macs or mac in ("00:00:00:00:00:00", "FF:FF:FF:FF:FF:FF"):
+                raise cv.Invalid(f"Invalid or duplicate LightHub MAC {mac}")
+            macs.add(mac)
+    return config
+
+
+DEVICE_SCHEMA = cv.Schema(
     {
-        cv.GenerateID(): cv.declare_id(LighthubComponent),
-        cv.Required(CONF_CANBUS_ID): cv.use_id(CanbusComponent),
-        cv.Optional(CONF_CONTROLLER_ID, default=0): cv.int_range(min=0, max=255),
-        cv.Optional(CONF_STATUS_TIMEOUT, default="120s"): cv.positive_time_period_milliseconds,
-        cv.Optional(CONF_HEARTBEAT_INTERVAL, default="30s"): cv.positive_time_period_milliseconds,
+        cv.Required(CONF_CONTROLLER_ID): cv.int_range(min=1, max=255),
+        cv.Optional(CONF_MAC): cv.mac_address,
+        cv.Optional(CONF_DEVICE_TIMEOUT, default="90s"): cv.positive_time_period_seconds,
     }
-).extend(cv.COMPONENT_SCHEMA)
+)
+
+CONFIG_SCHEMA = cv.All(
+    cv.Schema(
+        {
+            cv.GenerateID(): cv.declare_id(LighthubComponent),
+            cv.Required(CONF_CANBUS_ID): cv.use_id(CanbusComponent),
+            cv.Optional(CONF_DEVICES, default=[]): cv.ensure_list(DEVICE_SCHEMA),
+            cv.Optional(CONF_CONTROLLER_ID, default=0): cv.int_range(min=0, max=255),
+            cv.Optional(CONF_STATUS_TIMEOUT, default="120s"): cv.positive_time_period_milliseconds,
+            cv.Optional(CONF_HEARTBEAT_INTERVAL, default="30s"): cv.positive_time_period_milliseconds,
+            cv.Optional("on_item_status"): automation.validate_automation(),
+            cv.Optional("on_command_failed"): automation.validate_automation(),
+            **{cv.Optional(key): automation.validate_automation() for key in DEVICE_EVENTS},
+        }
+    ).extend(cv.COMPONENT_SCHEMA),
+    validate_devices,
+)
 
 
 async def setup_lighthub_item(var: MockObj, config: ConfigType) -> None:
     await setup_lighthub_target(var, config)
+    if config.get(CONF_REQUIRE_FRESH_STATUS):
+        cg.add(var.set_require_fresh_status(True))
     if CONF_SUFFIX in config:
         cg.add(var.set_suffix_filter(True, config[CONF_SUFFIX]))
     else:
         cg.add(var.set_suffix_filter(False, 0))
     cg.add(var.setup_binding())
+    for conf in config.get("on_item_stale", []):
+        await automation.build_callback_automation(var, "add_stale_callback", [], conf)
 
 
 async def setup_lighthub_target(var: MockObj, config: ConfigType) -> None:
@@ -188,6 +241,41 @@ REQUEST_CAPABILITIES_ACTION_SCHEMA = cv.Schema(
         cv.GenerateID(CONF_LIGHTHUB_ID): cv.use_id(LighthubComponent),
         cv.Required(CONF_CONTROLLER_ID): cv.templatable(cv.int_range(min=1, max=255)),
     }
+)
+
+automation.register_apply_condition(
+    "lighthub.item_available",
+    cv.maybe_simple_value({cv.Required(CONF_ID): cv.use_id(LighthubItemListener)}, key=CONF_ID),
+    "has_fresh_status()",
+)
+
+for check in ("device_online", "device_in_app", "route_available"):
+    automation.register_apply_condition(
+        f"lighthub.{check}",
+        REQUEST_CAPABILITIES_ACTION_SCHEMA,
+        automation.ApplyCall(check + "({})", ((CONF_CONTROLLER_ID, cg.uint32),)),
+        id_key=CONF_LIGHTHUB_ID,
+    )
+
+automation.register_apply_condition(
+    "lighthub.has_capability",
+    REQUEST_CAPABILITIES_ACTION_SCHEMA.extend({cv.Required("mask"): cv.uint32_t}),
+    automation.ApplyCall("has_capability({}, {})", ((CONF_CONTROLLER_ID, cg.uint32), ("mask", cg.uint32))),
+    id_key=CONF_LIGHTHUB_ID,
+)
+
+automation.register_apply_action(
+    "lighthub.refresh",
+    REQUEST_CAPABILITIES_ACTION_SCHEMA.extend(
+        {
+            cv.Required(CONF_ITEM_ID): cv.templatable(cv.int_range(min=1, max=1023)),
+            cv.Optional(CONF_SUFFIX, default=0): cv.All(validate_suffix, cv.int_range(min=0, max=2)),
+        }
+    ),
+    automation.ApplyCall("refresh({}, {}, {})", (
+        (CONF_CONTROLLER_ID, cg.uint32), (CONF_ITEM_ID, cg.uint32), (CONF_SUFFIX, cg.uint32)
+    )),
+    id_key=CONF_LIGHTHUB_ID,
 )
 
 ITEM_ACTION_SCHEMA = REQUEST_CAPABILITIES_ACTION_SCHEMA.extend(
@@ -302,3 +390,20 @@ async def to_code(config: ConfigType) -> None:
     cg.add(var.set_controller_id(config[CONF_CONTROLLER_ID]))
     cg.add(var.set_status_timeout_ms(config[CONF_STATUS_TIMEOUT].total_milliseconds))
     cg.add(var.set_heartbeat_interval_ms(config[CONF_HEARTBEAT_INTERVAL].total_milliseconds))
+    for device in config[CONF_DEVICES]:
+        mac = device[CONF_MAC].as_hex if CONF_MAC in device else 0
+        cg.add(var.monitor_device(device[CONF_CONTROLLER_ID], mac, device[CONF_DEVICE_TIMEOUT].total_milliseconds))
+    for key, event in DEVICE_EVENTS.items():
+        for conf in config.get(key, []):
+            await automation.build_callback_automation(
+                var, "add_device_callback", [(cg.uint8, "controller_id")], conf,
+                params=[(DeviceEvent, "event"), (cg.uint8, "controller_id")],
+                forward=["controller_id"],
+                when=f"event == esphome::lighthub::DeviceEvent::{event}",
+            )
+    for conf in config.get("on_item_status", []):
+        await automation.build_callback_automation(var, "add_status_callback", [(StatusEvent, "x")], conf)
+    for conf in config.get("on_command_failed", []):
+        await automation.build_callback_automation(
+            var, "add_command_failed_callback", [(cg.uint32, "controller_id"), (cg.uint32, "item_id")], conf
+        )

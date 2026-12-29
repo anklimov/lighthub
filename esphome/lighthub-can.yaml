@@ -21,10 +21,12 @@ external_components:
     components: [lighthub]
 
 wifi:
+  reboot_timeout: 0s
   ssid: !secret wifi_ssid
   password: !secret wifi_password
 
 api:
+  reboot_timeout: 0s
   encryption:
     key: !secret lighthub_api_key
 
@@ -52,14 +54,53 @@ lighthub:
   canbus_id: can_bus
   controller_id: 0  # No automatic heartbeat or replies; manual reads still work.
   status_timeout: 120s
+  devices:
+    - controller_id: ${remote_id}
+      device_timeout: 90s
+      # mac: "DE:54:71:48:17:2E"  # Only for nodes with an observable lookup reply.
 
 binary_sensor:
   - platform: lighthub
+    id: relay_observed
     name: Relay observed
     lighthub_id: lh_bus
     controller_id: ${remote_id}
     item_id: ${relay_id}
     # Legacy reports often have suffix 0, even when the command used "cmd".
+  - platform: template
+    name: Controller online
+    device_class: connectivity
+    entity_category: diagnostic
+    lambda: return id(lh_bus).device_online(${remote_id});
+  - platform: template
+    name: Relay status fresh
+    entity_category: diagnostic
+    lambda: return id(relay_observed).has_fresh_status();
+  - platform: template
+    name: CAN address conflict
+    device_class: problem
+    entity_category: diagnostic
+    lambda: return id(lh_bus).get_device(${remote_id})->conflict;
+
+sensor:
+  - platform: template
+    name: Controller uptime
+    unit_of_measurement: s
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 10s
+    lambda: |-
+      const auto *node = id(lh_bus).get_device(${remote_id});
+      return node->has_uptime ? float(node->uptime) : NAN;
+  - platform: template
+    name: Controller free heap
+    unit_of_measurement: B
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 10s
+    lambda: |-
+      const auto *node = id(lh_bus).get_device(${remote_id});
+      return node->has_heap ? float(node->free_heap) : NAN;
 
 button:
   - platform: template
@@ -84,3 +125,4 @@ button:
 #     controller_id: ${remote_id}
 #     item_id: ${relay_id}
 #     send_suffix: cmd
+#     require_fresh_status: true

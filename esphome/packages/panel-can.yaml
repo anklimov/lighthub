@@ -1,0 +1,14 @@
+canbus:
+  - platform: esp32_can
+    id: can_bus
+    can_id: 0
+    use_extended_id: true
+    bit_rate: 50KBPS
+    rx_pin: ${can_rx}
+    tx_pin: ${can_tx}
+    rx_queue_len: 32
+    max_frames_per_loop: 8
+    tx_enqueue_timeout: 0ms
+
+lighthub:
+  canbus_id: can_bus

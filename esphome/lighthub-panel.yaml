@@ -1,0 +1,42 @@
+# LightPanel CAN: Waveshare ESP32-S3-Touch-LCD-4.3B-BOX, no network required.
+# Set the address of a test relay before flashing via USB.
+substitutions:
+  remote_id: "21"
+  relay_id: "1"
+  relay_name: Hall light
+  components_path: components
+  can_rx: GPIO16
+  can_tx: GPIO15
+  button_x: "146"
+  button_width: "268"
+  button_height: "120"
+  feedback_y: "94"
+  panel_font: montserrat_28
+
+esphome:
+  name: lh-panel-43b
+
+packages:
+  hardware: !include packages/waveshare-43b.yaml
+  transport: !include packages/panel-can.yaml
+  relay_panel: !include packages/panel-relay.yaml
+
+lvgl:
+  widgets:
+    - label:
+        id: diagnostics
+        align: TOP_MID
+        y: 118
+        text_font: montserrat_18
+        text: ""
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          const auto *node = id(lh_bus).get_device(${remote_id});
+          char up[24] = "--", ram[24] = "--";
+          if (node->has_uptime) snprintf(up, sizeof(up), "%lu s", (unsigned long) node->uptime);
+          if (node->has_heap) snprintf(ram, sizeof(ram), "%lu B", (unsigned long) node->free_heap);
+          lv_label_set_text_fmt(id(diagnostics), "CAN %u / Item %u    %s    Uptime: %s    Free: %s",
+              ${remote_id}, ${relay_id}, id(lh_bus).device_online(${remote_id}) ? "Online" : "No activity", up, ram);
