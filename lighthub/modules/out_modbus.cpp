@@ -17,6 +17,67 @@ extern short modbusBusy;
 extern void modbusIdle(void) ;
 uint32_t mbusSlenceTimer = 0;
 
+// Stream directly to Serial/syslog. Keep the error and address ahead of
+// variable-length names so long parameter names cannot hide the fault.
+static const __FlashStringHelper *mbusError(uint8_t code)
+{
+    switch (code) {
+        case ModbusMaster::ku8MBIllegalFunction:    return F("illegal function");
+        case ModbusMaster::ku8MBIllegalDataAddress: return F("illegal address");
+        case ModbusMaster::ku8MBIllegalDataValue:   return F("illegal value");
+        case ModbusMaster::ku8MBSlaveDeviceFailure: return F("device failure");
+        case 0x05: return F("acknowledge");
+        case 0x06: return F("device busy");
+        case 0x07: return F("negative ack");
+        case 0x08: return F("parity error");
+        case 0x0A: return F("no gateway path");
+        case 0x0B: return F("target timeout");
+        case ModbusMaster::ku8MBInvalidSlaveID:    return F("wrong slave ID");
+        case ModbusMaster::ku8MBInvalidFunction:   return F("wrong function");
+        case ModbusMaster::ku8MBResponseTimedOut:  return F("timeout");
+        case ModbusMaster::ku8MBInvalidCRC:        return F("bad CRC");
+        default: return F("unknown error");
+    }
+}
+
+static Print &mbusTarget(Print &out, Item *item, const char *param)
+{
+    if (item && item->itemArr && item->itemArr->name) out << item->itemArr->name;
+    else out << '?';
+    if (param) out << '/' << param;
+    return out;
+}
+
+static Print &mbusLog(Print &out, Item *item, const char *param = nullptr)
+{
+    out << F("MBUS: ");
+    return mbusTarget(out, item, param) << ' ';
+}
+
+static Print &logTransaction(Item *item, const char *param, bool write, uint8_t result,
+                             int regType, uint16_t reg, int count)
+{
+    Print &out = result ? errorSerial : debugSerial;
+    out << (write ? F("MBUS: write ") : F("MBUS: read "));
+    if (result) {
+        out << F("0x");
+        if (result < 16) out << '0';
+        out << _HEX(result) << ' ' << mbusError(result);
+    } else out << F("OK");
+    out << F(" id:") << item->getArg(0);
+    switch (regType) {
+        case MODBUS_HOLDING_REG_TYPE:  out << F(" reg:"); break;
+        case MODBUS_INPUT_REG_TYPE:    out << F(" ir:"); break;
+        case MODBUS_COIL_REG_TYPE:     out << F(" coil:"); break;
+        case MODBUS_DISCRETE_REG_TYPE: out << F(" din:"); break;
+        default: out << F(" type:") << regType << F(" addr:");
+    }
+    out << reg;
+    if (count != 1) out << '-' << uint16_t(reg + count - 1);
+    out << ' ';
+    return mbusTarget(out, item, param);
+}
+
 struct reg_t
 {
   const char verb[4];
@@ -97,7 +158,7 @@ char * getParamNameByReg(aJsonObject * parameters, int regnum)
   aJsonObject *  regObj = aJson.getObjectItem(i, "reg");
   if (regObj && regObj->type == aJson_Int && regObj->valueint == regnum) 
       {
-        debugSerial<<F("MBUS: ")<<i->name<<F(" added by num ")<<regnum<<endl;
+        debugSerial << F("MBUS: ") << i->name << F(" reg:") << uint16_t(regnum) << endl;
         return i->name;
       }
   i=i->next;
@@ -141,19 +202,19 @@ bool out_Modbus::getConfig()
   // Retrieve and store template values from global modbus settings
   if (!store || !item || !item->itemArg || (item->itemArg->type != aJson_Array) || aJson.getArraySize(item->itemArg)<2 || !modbusObj)
   {
-    errorSerial<<F("MBUS: config failed:")<<(bool)store<<F(",")<<(bool)item<<F(",")<<(bool)item->itemArg<<F(",")<<(item->itemArg->type != aJson_Array)<<F(",")<< (aJson.getArraySize(item->itemArg)<2)<<endl;
+    mbusLog(errorSerial, item) << (!modbusObj ? F("missing modbus config") : F("invalid item config")) << endl;
     return false;
   }
   aJsonObject * templateIdObj = aJson.getArrayItem(item->itemArg, 1);
   if (templateIdObj->type != aJson_String || !templateIdObj->valuestring)
             {
-              errorSerial<<F("MBUS: Invalid template.")<<endl;
+              mbusLog(errorSerial, item) << F("invalid template") << endl;
               return false;
             }
   aJsonObject * templateObj = aJson.getObjectItem(modbusObj, templateIdObj->valuestring);
   if (! templateObj)
             {
-              errorSerial<<F("MBUS: Modbus template not found: ")<<templateIdObj->valuestring<<endl;
+              mbusLog(errorSerial, item) << F("template not found: ") << templateIdObj->valuestring << endl;
               return false;
             }
 
@@ -196,7 +257,7 @@ bool out_Modbus::getConfig()
   if (store->parameters)
   {
   // Creating for parameters where prefetch required  
-  debugSerial<<F("MBUS:")<<F("Adding prefetch regs:")<<endl;
+  mbusLog(debugSerial, item) << F("prefetch regs") << endl;
   aJsonObject * i = store->parameters->child;
   while (i)
   {
@@ -208,7 +269,7 @@ bool out_Modbus::getConfig()
   i=i->next;
   }
 
-  debugSerial<<F("MBUS:")<<F("Adding referred regs:")<<endl;
+  mbusLog(debugSerial, item) << F("referenced regs") << endl;
   i = store->parameters->child;
   // Creating for parameters used in references from another parameters
   while (i)
@@ -229,7 +290,7 @@ bool out_Modbus::getConfig()
   }
   i=i->next;
   }
- debugSerial<<F("MBUS:")<<F("Adding regs with actions:")<<endl;
+  mbusLog(debugSerial, item) << F("regs with actions") << endl;
   // Check - if  action configured for object and create
   aJsonObject * itemParametersObj = aJson.getArrayItem(item->itemArg, 2);
   if (itemParametersObj)
@@ -281,7 +342,7 @@ int  out_Modbus::createLastMeasured(aJsonObject * execObj)
   aJsonObject *lastMeasured = aJson.getObjectItem(markObj,"@S");
   if (lastMeasured) return false;
 
-  debugSerial<<F("MBUS: Add @S: ")<<execObj->name<<endl;
+  mbusLog(debugSerial, item, execObj->name) << F("add @S") << endl;
   aJson.addNumberToObject(markObj, "@S", (long) 0);
 
   lastMeasured = aJson.getObjectItem(markObj,"@S");
@@ -339,18 +400,18 @@ int  out_Modbus::Setup()
 abstractOut::Setup();    
 if (!store) store= (mbPersistent *)item->setPersistent(new mbPersistent);
 if (!store)
-              { errorSerial<<F("MBUS: Out of memory")<<endl;
+              { mbusLog(errorSerial, item) << F("out of memory") << endl;
                 return 0;}
 
 store->timestamp=millisNZ();
 if (getConfig())
     {
-        infoSerial<<F("MBUS: config loaded ")<< item->itemArr->name<<endl;
+        mbusLog(infoSerial, item) << F("config loaded id:") << item->getArg(0) << endl;
         setStatus(CST_INITIALIZED);
         return 1;
       }
 else
- {  errorSerial<<F("MBUS: config error")<<endl;
+ {
     setStatus(CST_FAILED);
     Stop();
     return 0;
@@ -364,8 +425,7 @@ else
  */
 int  out_Modbus::Stop()
 {
-debugSerial.print("MBUS: De-Init ");
-debugSerial.println(item->itemArr->name);
+mbusLog(debugSerial, item) << F("de-init") << endl;
 
 if (store) delete store;
 item->setPersistent(NULL);
@@ -381,9 +441,10 @@ return 1;
  * @param reg Номер регистра.
  * @param regType Тип регистра.
  * @param count Количество регистров.
+ * @param param Имя параметра для диагностики prefetch и вложенного чтения.
  * @return true, если чтение успешно, иначе false.
  */
-bool readModbus(uint16_t reg, int regType, int count)
+bool out_Modbus::readModbus(uint16_t reg, int regType, int count, const char *param)
 {
 uint8_t result;
 switch (regType) {
@@ -400,11 +461,12 @@ switch (regType) {
         result = node.readInputRegisters(reg, count);
         break;
     default:
-        debugSerial<<F("MBUS: Not supported reg type\n");
+        mbusLog(errorSerial, item, param) << F("unsupported type:") << regType << F(" addr:") << reg << endl;
         return false;
  }
 mbusSlenceTimer = millisNZ(); 
-if (result != node.ku8MBSuccess) errorSerial<<F("MBUS: Polling error ")<<_HEX(result)<<endl;
+if (result != node.ku8MBSuccess)
+    logTransaction(item, param, false, result, regType, reg, count) << endl;
 return (result == node.ku8MBSuccess);
 }
 
@@ -517,7 +579,8 @@ itemCmd out_Modbus::findRegister(uint16_t registerNum, uint16_t posInBuffer, uin
                       mappedParam.Int((uint32_t)param);
                     }
                        
-                    traceSerial << F("MBUSD: got ")<<mappedParam.toString(buf,sizeof(buf))<< F(" from type ")<<parType<<F(":")<<paramObj->name<<endl;             
+                    traceSerial << F("MBUS: ") << paramObj->name << F(" addr:") << registerNum
+                                << F(" type:") << int(parType) << F(" val:") << mappedParam.toString(buf,sizeof(buf)) << endl;
 
                   if (mapObj && (mapObj->type==aJson_Array || mapObj->type==aJson_Object))
                     {
@@ -531,20 +594,20 @@ itemCmd out_Modbus::findRegister(uint16_t registerNum, uint16_t posInBuffer, uin
                               switch (defMappingObj->type)
                                {
                                 case aJson_Int: //register/coil/.. number
-                                  traceSerial<<F("MBUSD: Searching reg#")<<defMappingObj->valueint<<endl; 
+                                  traceSerial << F("MBUS: lookup addr:") << uint16_t(defMappingObj->valueint) << endl;
                                   if ((defMappingObj->valueint>= registerFrom) && (defMappingObj->valueint<=registerTo))  
                                       {   
                                       mappedParam = findRegister(defMappingObj->valueint,defMappingObj->valueint-registerFrom,regType,registerFrom,registerTo,false,&submitRecurrentOut);
                                       executeWithoutCheck=true;
-                                      traceSerial<<"MBUSD: recurrent check res: "<<"SRO:"<<submitRecurrentOut<<endl;
+                                      traceSerial << F("MBUS: nested submit:") << submitRecurrentOut << endl;
                                       }
                                   else 
                                   {
-                                  debugSerial<<F("def reg# ")<<defMappingObj->valueint<<F(" out of range buffer, fetching")<<endl;    
+                                  mbusLog(debugSerial, item, paramObj->name) << F("fetch def addr:") << uint16_t(defMappingObj->valueint) << endl;
                                   ////to prevent CORRUPTION if using same buffer
                                   uint16_t localBuffer;
                                   node.setResponseBuffer(&localBuffer,1);
-                                  if (readModbus(defMappingObj->valueint,regType,1))
+                                  if (readModbus(defMappingObj->valueint,regType,1,paramObj->name))
                                     {
                                       mappedParam = findRegister(defMappingObj->valueint,0,regType,defMappingObj->valueint,defMappingObj->valueint,false,&submitRecurrentOut);
                                       executeWithoutCheck=true;
@@ -554,7 +617,7 @@ itemCmd out_Modbus::findRegister(uint16_t registerNum, uint16_t posInBuffer, uin
 
                                 break;
                                 case aJson_String: // parameter name
-                                 traceSerial<<F("Searching reg: ")<<defMappingObj->valuestring<<endl; 
+                                 traceSerial << F("MBUS: lookup ") << defMappingObj->valuestring << endl;
                                  if (itemParametersObj && itemParametersObj->type ==aJson_Object) 
                                     {      
                                       //Searching item param for nested mapping 
@@ -562,7 +625,7 @@ itemCmd out_Modbus::findRegister(uint16_t registerNum, uint16_t posInBuffer, uin
                                             aJsonObject *lastMeasured = getLastMeasured(defMappingObj->valuestring); 
                                             if (lastMeasured) 
                                             {
-                                            traceSerial<<F("LastKnown value: ")<<lastMeasured->valueint<<endl; 
+                                            traceSerial << F("MBUS: last:") << lastMeasured->valueint << endl;
                                             //Searching template param for nested mapping
                                             aJsonObject * templateParObj = aJson.getObjectItem(store->parameters,defMappingObj->valuestring);
                                               if (templateParObj)
@@ -594,12 +657,12 @@ itemCmd out_Modbus::findRegister(uint16_t registerNum, uint16_t posInBuffer, uin
                                                       mappedParam.Tens_raw((int16_t) lastMeasured->valueint * (TENS_BASE/100));
                                                       mappedParam.Float((int32_t) (int16_t) lastMeasured->valueint/100.);
                                                       break;
-                                                      default: errorSerial<<F("Invalid regtype")<<endl;
+                                                      default: mbusLog(errorSerial, item, templateParObj->name) << F("invalid type:") << int(nestedParType) << endl;
                                                     }
 
                                                   aJsonObject * nestedMapObj = aJson.getObjectItem(templateParObj, "map");  
                                                   if (nestedMapObj && (nestedMapObj->type==aJson_Array || nestedMapObj->type==aJson_Object)) mappedParam=mappedParam.doReverseMapping(nestedMapObj);
-                                                  traceSerial << F("MBUSD: NestedMapped:")<<mappedParam.toString(buf,sizeof(buf))<<endl; 
+                                                  traceSerial << F("MBUS: nested map:") << mappedParam.toString(buf,sizeof(buf)) << endl;
 
                                                   if (!(lastMeasured->subtype & LM_VALUE_OUTDATED))
                                                       {
@@ -616,7 +679,7 @@ itemCmd out_Modbus::findRegister(uint16_t registerNum, uint16_t posInBuffer, uin
                              }                          
              }  
                         else   
-                           traceSerial << F("MBUSD: Mapped:")<<mappedParam.toString(buf,sizeof(buf))<<endl; 
+                           traceSerial << F("MBUS: map:") << mappedParam.toString(buf,sizeof(buf)) << endl;
                     } //mapping       
 
                     if (doExecution && idObj && idObj->type==aJson_Int) 
@@ -654,7 +717,7 @@ itemCmd out_Modbus::findRegister(uint16_t registerNum, uint16_t posInBuffer, uin
                                                                       }
                                                                 else  
                                                                       {
-                                                                      traceSerial<<"MBUS: Stored "<<param<<" to @S of "<<paramObj->name<<endl;
+                                                                      traceSerial << F("MBUS: ") << paramObj->name << F(" @S:") << param << endl;
                                                                       setLastMeasured(lastMeasured,param);
                                                                       }
                                                     }            
@@ -685,7 +748,7 @@ itemCmd out_Modbus::findRegister(uint16_t registerNum, uint16_t posInBuffer, uin
                                        aJsonObject *settedValue = aJson.getObjectItem(markObj,"@V");                      
                                        if (settedValue && settedValue->type==aJson_Int && (settedValue->valueint == param))
                                           {    
-                                           traceSerial<<F("MBUSD: Ignored - equal with setted val")<<endl;
+                                           traceSerial << F("MBUS: skip: same as target") << endl;
                                            *submitParam=false;
                                           }  
                                         else 
@@ -740,7 +803,7 @@ void out_Modbus::pollModbus(aJsonObject * reg, int regType)
                   int registerTo=aJson.getArrayItem(reg, 1)->valueint;
 
                   if (readModbus(registerFrom,regType,registerTo-registerFrom+1))
-                    { traceSerial<<endl;
+                    {
                       for(int i=registerFrom;i<=registerTo;i++)
                         {
                           findRegister(i,i-registerFrom,regType,registerFrom,registerTo);
@@ -779,24 +842,25 @@ void out_Modbus::initLine()
  * @brief Отправляет значение в Modbus-устройство.
  * @param paramName Имя параметра.
  * @param outValue JSON-объект с отправляемым значением.
- * @return 0 при успехе, отрицательное значение при ошибке.
+ * @param attempt Номер попытки для журнала.
+ * @return 1 при успехе, 0 при ошибке обмена, отрицательное значение при отмене или ошибке конфигурации.
  */
-int out_Modbus::sendModbus(char * paramName, aJsonObject * outValue)
+int out_Modbus::sendModbus(char * paramName, aJsonObject * outValue, uint8_t attempt)
 {
- if (!store) {errorSerial<<F(" internal send error - no store")<<endl; return -1;}
+ if (!store) {mbusLog(errorSerial, item, paramName) << F("no storage") << endl; return -1;}
 
  aJsonObject * templateParamObj = aJson.getObjectItem(store->parameters, paramName);
- if (!templateParamObj) {errorSerial<<F(" internal send error - no template")<<endl; return -1;}
+ if (!templateParamObj) {mbusLog(errorSerial, item, paramName) << F("no template") << endl; return -1;}
 
  aJsonObject * regObj = aJson.getObjectItem(templateParamObj, "reg");
 
  if (!regObj)
     {  
     regObj = aJson.getObjectItem(templateParamObj, "coil");
-    if (!regObj) {errorSerial<<F(" internal send error - no reg/coil")<<endl; return -2;}
+    if (!regObj) {mbusLog(errorSerial, item, paramName) << F("no reg/coil") << endl; return -2;}
        else outValue->subtype = PAR_COIL;
     } 
- if (regObj->type != aJson_Int) {errorSerial<<F(" Reg/coil must be int")<<endl; return -2;}   
+ if (regObj->type != aJson_Int) {mbusLog(errorSerial, item, paramName) << F("reg/coil must be int") << endl; return -2;}
 
  aJsonObject * prefetchObj = aJson.getObjectItem(templateParamObj, "prefetch");
  aJsonObject *lastMeasured =  NULL;
@@ -806,13 +870,13 @@ int out_Modbus::sendModbus(char * paramName, aJsonObject * outValue)
 if (prefetchObj && (prefetchObj->type == aJson_Boolean) && prefetchObj->valuebool) 
                                       {
                                                       int modbusRegType =  (outValue->subtype == PAR_COIL) ? MODBUS_COIL_REG_TYPE:MODBUS_HOLDING_REG_TYPE;
-                                                      debugSerial<<F(" prefetch ")<<paramName<<F(" #") <<regObj->valueint << " type:" << modbusRegType << " "; 
+                                                      mbusLog(debugSerial, item, paramName) << F("prefetch addr:") << uint16_t(regObj->valueint) << endl;
 
                                                       /// to prevent CORRUPTIOIN if using same buffer
                                                       uint16_t localBuffer;
                                                       node.setResponseBuffer(&localBuffer,1);
 
-                                                      bool successRead = readModbus(regObj->valueint,modbusRegType,1);
+                                                      bool successRead = readModbus(regObj->valueint,modbusRegType,1,paramName);
                                                       mbusSlenceTimer = millisNZ();   
                                                       
 
@@ -826,10 +890,10 @@ if (prefetchObj && (prefetchObj->type == aJson_Boolean) && prefetchObj->valueboo
 
                                                           if (submited)
                                                                 {
-                                                                  debugSerial << F("MBUS:")<<paramName<< (" val changed. Write cancelled")<<endl;
+                                                                  mbusLog(debugSerial, item, paramName) << F("changed, write cancelled") << endl;
                                                                   return -3;
                                                                 }
-                                                           else   debugSerial << F("MBUS:")<<paramName<< F(" val not changed. Continue")<<endl;  
+                                                           else   mbusLog(debugSerial, item, paramName) << F("unchanged, writing") << endl;
                                                            
                                                           
                                                           #else
@@ -848,11 +912,11 @@ if (prefetchObj && (prefetchObj->type == aJson_Boolean) && prefetchObj->valueboo
                                                                                                 { 
                                                                                                           //if   (lastMeasured->type == aJson_Int)
                                                                                                            // {
-                                                                                                            traceSerial<<F(" Last:")<<lastMeasured->valueint<< F(" Now:") << localBuffer<<endl;
+                                                                                                            traceSerial << F("MBUS: last:") << lastMeasured->valueint << F(" now:") << localBuffer << endl;
 
                                                                                                             if   (lastMeasured->valueint != localBuffer)
                                                                                                                   {
-                                                                                                                    debugSerial << F("MBUS:")<<paramName<< F(" val changed.")<<endl;
+                                                                                                                    mbusLog(debugSerial, item, paramName) << F("changed, write cancelled") << endl;
                                                                                                                     node.setDefaultResponseBuffer();
                                                                                                                     return -3;
                                                                                                                   }
@@ -860,12 +924,12 @@ if (prefetchObj && (prefetchObj->type == aJson_Boolean) && prefetchObj->valueboo
                                                                                                                   {
                                                                                                                   if (outValue->valueint == localBuffer)
                                                                                                                   {
-                                                                                                                    debugSerial << F("MBUS:")<<paramName<< F("=")<<localBuffer<<F(": equal targert.")<<endl;
+                                                                                                                    mbusLog(debugSerial, item, paramName) << F("already at target:") << localBuffer << endl;
                                                                                                                     node.setDefaultResponseBuffer();
                                                                                                                     return -4;
                                                                                                                   }
 
-                                                                                                                  debugSerial << F("MBUS:")<<paramName<< F(" val not changed. Continue")<<endl;  
+                                                                                                                  mbusLog(debugSerial, item, paramName) << F("unchanged, writing") << endl;
                                                                                                                   }
                                                                                                             //}
                                                                                                 }            
@@ -879,6 +943,10 @@ if (prefetchObj && (prefetchObj->type == aJson_Boolean) && prefetchObj->valueboo
                                       }
 
 
+                    // modbusIdle() can update the queued value while waiting for a reply.
+                    const auto requested = outValue->valueint;
+                    const uint8_t type = outValue->subtype;
+                    uint8_t secondResult = 0;
                     switch(outValue->subtype) {
                       case PAR_U16:
                       case PAR_I16:  
@@ -891,7 +959,8 @@ if (prefetchObj && (prefetchObj->type == aJson_Boolean) && prefetchObj->valueboo
                       case PAR_I32:
                       case PAR_U32:
                       res = node.writeSingleRegister(regObj->valueint,swap(outValue->valueint & 0xFFFF));
-                      res += node.writeSingleRegister(regObj->valueint+1,swap(outValue->valueint >> 16)) ;
+                      secondResult = node.writeSingleRegister(regObj->valueint+1,swap(outValue->valueint >> 16));
+                      res += secondResult;
                       break;
 
                       case PAR_U8L:
@@ -908,7 +977,25 @@ if (prefetchObj && (prefetchObj->type == aJson_Boolean) && prefetchObj->valueboo
                       break;
                     }
  mbusSlenceTimer = millisNZ();                   
- debugSerial<<F("MBUS res: ")<<res<<F(" ")<<paramName<<" reg:"<<regObj->valueint<<F(" val:")<<outValue->valueint<<endl;
+ // Keep the original aggregate for retry/state logic, never decode its sum
+ // as an exception. Log only after both writes and the silence timestamp.
+ if (res < 0) {
+     mbusLog(errorSerial, item, paramName) << F("unsupported write type:") << type << endl;
+ } else {
+     const int kind = type == PAR_COIL ? MODBUS_COIL_REG_TYPE : MODBUS_HOLDING_REG_TYPE;
+     const uint16_t reg = regObj->valueint;
+     if (!res) {
+         const int count = (type == PAR_I32 || type == PAR_U32) ? 2 : 1;
+         logTransaction(item, paramName, true, 0, kind, reg, count) << F(" val:") << requested << endl;
+     } else {
+         auto logFailure = [&](uint16_t address, uint8_t code) {
+             logTransaction(item, paramName, true, code, kind, address, 1)
+                 << F(" val:") << requested << F(" try:") << attempt << endl;
+         };
+         if (res != secondResult) logFailure(reg, res - secondResult);
+         if (secondResult) logFailure(reg + 1, secondResult);
+     }
+ }
 
 //If wrote - suppress action on poll 
 if ((res ==0) && (outValue->type == aJson_Int) && lastMeasured && (lastMeasured->type == aJson_Int)) setLastMeasured(lastMeasured,outValue->valueint);
@@ -959,8 +1046,7 @@ if (itemParametersObj && itemParametersObj->type ==aJson_Object)
                                               do
                                                   {
                                                   savedValue = outValue->valueint;  
-                                                  debugSerial<<"MBUS: SEND "<<item->itemArr->name<<"/"<<execObj->name<<"="<<outValue->valueint<<endl;   
-                                                  sendRes = sendModbus(execObj->name,outValue);
+                                                  sendRes = sendModbus(execObj->name,outValue,(execObj->subtype & 3) + 1);
                                                   needResend = (savedValue != outValue->valueint);
                                                   while(needResend && mbusSlenceTimer && !isTimeOver(mbusSlenceTimer,millis(),200)) modbusIdle();
                                                   }
@@ -977,18 +1063,14 @@ if (itemParametersObj && itemParametersObj->type ==aJson_Object)
                                                  break;
                                                case 0: //fault 
                                                  execObj->subtype |= MB_SEND_ERROR;  
-                                                 errorSerial<<F("MBUS:  ")<<item->itemArr->name<<"/"<<execObj->name<<F(" send error. ");
                                                  if ((execObj->subtype & 3) != MB_SEND_ATTEMPTS) execObj->subtype++;
-                                                 errorSerial<<F("MBUS:  ")<<item->itemArr->name<<"/"<<execObj->name<<" Attempt: "<< (execObj->subtype & 3) <<endl;
                                                  break;
                                                case -3:
-                                                 errorSerial<<F("MBUS:  param ")<<item->itemArr->name<<"/"<<execObj->name<<F(" sending cancelled")<<endl;
                                                  //outValue->valueint=
                                                  //execObj->subtype&=~ MB_NEED_SEND; 
                                                  execObj->subtype = 0;
                                                  break;                                              
                                                default: //param not found
-                                                 errorSerial<<F("MBUS:  param ")<<item->itemArr->name<<"/"<<execObj->name<<F(" not found")<<endl;
                                                  execObj->subtype&=~ MB_NEED_SEND;
                                                }    
                                           }
@@ -1013,7 +1095,7 @@ if (itemParametersObj && itemParametersObj->type ==aJson_Object)
                                                                         {
                                                                         //execObj->subtype&=~ MB_NEED_SEND;
                                                                         //Clean ERROR, NEED, Attempts
-                                                                        errorSerial<<"MBUS: send failed "<<item->itemArr->name<<"/"<<execObj->name<<endl;
+                                                                        mbusLog(errorSerial, item, execObj->name) << F("write failed after ") << MB_SEND_ATTEMPTS << F(" attempts") << endl;
                                                                         execObj->subtype = 0;
                                                                         }
 
@@ -1024,7 +1106,7 @@ if (itemParametersObj && itemParametersObj->type ==aJson_Object)
 // if some polling configured
 if (store->pollingRegisters || store->pollingIrs || store->pollingCoils || store->poolingDiscreteIns)
   {
-    traceSerial<<F("MBUSD: Poll ")<< item->itemArr->name << endl;
+    traceSerial << F("MBUS: poll ") << item->itemArr->name << endl;
     modbusBusy=1;
 
     if (!lineInitialized)
@@ -1037,7 +1119,7 @@ if (store->pollingRegisters || store->pollingIrs || store->pollingCoils || store
     pollModbus(store->pollingIrs,MODBUS_INPUT_REG_TYPE);
     pollModbus(store->pollingCoils,MODBUS_COIL_REG_TYPE);  
     pollModbus(store->poolingDiscreteIns ,MODBUS_DISCRETE_REG_TYPE);  
-    traceSerial<<F("MBUSD: endPoll ")<< item->itemArr->name << endl;
+    traceSerial << F("MBUS: end poll ") << item->itemArr->name << endl;
 
   //Non blocking waiting to release line
   uint32_t time = millis();
@@ -1111,7 +1193,7 @@ aJsonObject * sendchangesObj = aJson.getObjectItem(templateParamObj, "sendchange
                         Value=cmdValue.getTens_raw()*(100/TENS_BASE);
                     }
 
-traceSerial<<F("MBUSD: suffix:")<<suffixStr<< F(" Val: ")<<Value<<endl;
+traceSerial << F("MBUS: ") << item->itemArr->name << '/' << suffixStr << F(" val:") << Value << endl;
 aJsonObject * itemParametersObj = aJson.getArrayItem(item->itemArg, 2);
 if (itemParametersObj && itemParametersObj->type ==aJson_Object)
            {
@@ -1131,13 +1213,13 @@ if (itemParametersObj && itemParametersObj->type ==aJson_Object)
                                            {
                                            if (lastMeasured->valueint == Value &&  !(lastMeasured->subtype))
                                             {
-                                              debugSerial<<"MBUS: Value2send equal retrieved"<<endl;
+                                              mbusLog(debugSerial, item, execObj->name) << F("skip: same as read") << endl;
                                               return 1; 
                                             }
                                            }
                                         else if ((outValue->valueint == Value) && (outValue->subtype == (regType & 0xF)))
                                             {
-                                              debugSerial<<"MBUS: Value2send equal prev sent"<<endl;
+                                              mbusLog(debugSerial, item, execObj->name) << F("skip: same as sent") << endl;
                                               return 1;
                                             }
 
@@ -1156,7 +1238,7 @@ if (itemParametersObj && itemParametersObj->type ==aJson_Object)
                                         else //No container to store value yet 
                                         // If no  @V in config - creating with INT type - normal behavior - no supress in-to-out 
                                             {
-                                              debugSerial<<F("Add @V: ")<<execObj->name<<endl;
+                                              mbusLog(debugSerial, item, execObj->name) << F("add @V") << endl;
                                               aJson.addNumberToObject(markObj, "@V", Value);
                                               outValue = aJson.getObjectItem(markObj,"@V");  
                                               if (outValue) outValue->subtype =regType & 0xF; 
@@ -1224,7 +1306,7 @@ else
                                   }
                   templateParamObj=templateParamObj->next;                       
                 }
-         if (!suffixFinded) errorSerial<<F("MBUS: No template for ")<<subItem<<F(" or suffix ")<<suffixCode<<endl;                       
+         if (!suffixFinded) mbusLog(errorSerial, item) << F("no template for suffix:") << suffixCode << endl;
       } 
 return res;          
 }

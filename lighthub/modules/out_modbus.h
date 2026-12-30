@@ -86,10 +86,11 @@ public:
 protected:
     mbPersistent * store;
     bool getConfig();
+    bool readModbus(uint16_t reg, int regType, int count, const char *param = nullptr);
     itemCmd  findRegister(uint16_t registerNum, uint16_t posInBuffer, uint8_t regType, uint16_t registerFrom, uint16_t registerTo, bool doExecution = true, bool * submitParam = NULL);
     void pollModbus(aJsonObject * reg, int regType);
     void initLine();
-    int  sendModbus(char * paramName, aJsonObject * outValue);
+    int  sendModbus(char * paramName, aJsonObject * outValue, uint8_t attempt);
     int  sendItemCmd(aJsonObject *templateParamObj, itemCmd cmd);
     int  createLastMeasured(char * name);
     int  createLastMeasured(aJsonObject * execObj);
