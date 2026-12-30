@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="670" viewBox="0 0 1000 670" role="img" aria-labelledby="title desc">
+  <title id="title">Кто первым начинает обмен?</title>
+  <desc id="desc">Кнопка и реле в разных модулях. Обычный Modbus: мастер читает вход. Быстрый Modbus: мастер опрашивает события. В обоих случаях мастер затем управляет реле. В сети CAN LightHub узел с кнопкой может отправить команду реле напрямую.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="4" markerHeight="4" refX="3.5" refY="2" orient="auto"><path fill="#6756a0" d="M0 0l4 2-4 2z"/></marker>
+    <marker id="green" markerWidth="4" markerHeight="4" refX="3.5" refY="2" orient="auto"><path fill="#147669" d="M0 0l4 2-4 2z"/></marker>
+    <g id="step" font-family="Arial,sans-serif" font-size="32" text-anchor="middle">
+      <rect x="42" y="0" width="219" height="108" rx="16" fill="#fff"/>
+      <rect x="389" y="0" width="222" height="108" rx="16" fill="#fff"/>
+      <rect x="739" y="0" width="219" height="108" rx="16" fill="#fff"/>
+      <g fill="#302957" font-weight="bold"><text x="151" y="65">Вход</text><text x="500" y="65">Мастер</text><text x="849" y="65">Реле</text></g>
+      <g stroke="#6756a0" stroke-width="7" marker-end="url(#arrow)">
+        <path d="M389 32H268"/><path d="M261 77H382"/><path d="M611 54H732"/>
+      </g>
+      <g fill="#6756a0"><circle cx="325" cy="32" r="21"/><circle cx="325" cy="77" r="21"/><circle cx="674" cy="54" r="21"/></g>
+      <g fill="white" font-size="28"><text x="325" y="42">1</text><text x="325" y="87">2</text><text x="674" y="64">3</text></g>
+    </g>
+  </defs>
+  <rect width="1000" height="670" rx="22" fill="#f3f1fb"/>
+  <path d="M0 423h1000v225q0 22-22 22H22Q0 670 0 648z" fill="#d9f3ed"/>
+  <g font-family="Arial,sans-serif" fill="#302957">
+    <text x="42" y="62" font-size="38" font-weight="bold">Modbus RTU</text>
+    <text x="958" y="61" text-anchor="end" font-size="32">«Что на входе?»</text>
+    <use href="#step" y="88"/>
+    <path d="M42 219H958" stroke="#d8d1eb" stroke-width="3"/>
+    <text x="42" y="273" font-size="38" font-weight="bold">Быстрый Modbus</text>
+    <text x="958" y="272" text-anchor="end" font-size="32">«У кого есть события?»</text>
+    <use href="#step" y="296"/>
+    <g fill="#154e4b">
+      <text x="42" y="485" font-size="38" font-weight="bold">CAN · LightHub</text>
+      <text x="958" y="484" text-anchor="end" font-size="32">«Включи свет»</text>
+      <rect x="42" y="515" width="219" height="113" rx="16" fill="#fff"/>
+      <rect x="739" y="515" width="219" height="113" rx="16" fill="#fff"/>
+      <g text-anchor="middle" font-size="32">
+        <text x="151" y="583" font-weight="bold">Панель</text><text x="849" y="583" font-weight="bold">Реле</text>
+        <text x="500" y="535">Команда</text><text x="500" y="637">Состояние</text>
+      </g>
+    </g>
+    <path d="M261 555H732" stroke="#147669" stroke-width="7" marker-end="url(#green)"/>
+    <path d="M739 597H268" stroke="#147669" stroke-width="7" marker-end="url(#green)"/>
+  </g>
+</svg>
