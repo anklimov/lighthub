@@ -1,6 +1,8 @@
 # LightHub
 LightHub is a Flexible open-software and open-hardware Smart Home controller for Arduino-Mega, Arduino Due, ESP8266, ESP32, ESP32-C3, STM32, NRF52840 and M5Stack.
 
+**[Дом, который работает без сервера](documentation/autonomous_home.md)** · Как обычная клавиша, LightSpot, контроллер в щите и панель ESPHome управляют одним домом. Рассказ в картинках о проводах, радио и роли Home Assistant.
+
 ## Start with LightHub Studio
 
 **[LightHub Studio](https://github.com/anklimov/lighthub-studio) is the recommended way to set up and manage LightHub controllers.** This visual editor runs in Home Assistant. Start a new project or open an existing controller's configuration as an interactive diagram. Follow the arrows to see which sensors influence which devices, change settings, and save a version before sending it to the controller.
