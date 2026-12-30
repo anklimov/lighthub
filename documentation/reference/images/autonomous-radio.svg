@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="487" viewBox="0 0 1000 487" role="img" aria-labelledby="title description">
+  <title id="title">Как добавить кнопку там, где нет кабеля</title>
+  <desc id="description">Пример экспериментального радиосегмента. Прикроватная кнопка ESPHome общается по ESP-NOW с мостом ESPHome, который соединён с проводной шиной CAN.</desc>
+  <defs>
+    <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#1b193c"/><stop offset="1" stop-color="#423a77"/></linearGradient>
+    <radialGradient id="light"><stop stop-color="#ffc679" stop-opacity=".68"/><stop offset="1" stop-color="#ffae5d" stop-opacity="0"/></radialGradient>
+    <linearGradient id="wood" x2="0" y2="1"><stop stop-color="#eb936a"/><stop offset="1" stop-color="#a35156"/></linearGradient>
+  </defs>
+  <rect width="1000" height="487" rx="23" fill="url(#sky)"/>
+  <g fill="#b9b9e8" opacity=".7">
+    <circle cx="256" cy="82" r="2"/><circle cx="319" cy="37" r="2"/><circle cx="434" cy="141" r="2"/><circle cx="126" cy="54" r="2"/><circle cx="181" cy="106" r="3"/>
+    <path d="M53 109l3 9 9 3-9 3-3 9-3-9-9-3 9-3zM370 108l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/>
+  </g>
+  <!-- The reading nook -->
+  <circle cx="130" cy="199" r="137" fill="url(#light)"/>
+  <path stroke="#f0a94f" stroke-width="8" d="M128 202v94"/>
+  <ellipse cx="128" cy="292" rx="37" ry="7" fill="#ffdb83"/>
+  <path d="M95 143h66l23 70H72z" fill="#ffb947"/>
+  <ellipse cx="128" cy="212" rx="56" ry="8" fill="#fff1ba"/>
+  <path fill="url(#wood)" d="M36 298h275v68H36z"/><path d="M30 301h287" stroke="#ffd296" stroke-width="12" stroke-linecap="round"/>
+  <path d="M108 334h125" stroke="#843749" stroke-width="6" stroke-linecap="round"/>
+  <rect x="202" y="280" width="92" height="15" rx="4" fill="#54b8aa"/>
+  <path d="M208 284h86v7h-86z" fill="#ffeac3"/>
+  <rect x="195" y="265" width="96" height="15" rx="3" fill="#e67f62"/>
+  <rect x="207" y="263" width="75" height="9" rx="4" fill="#242645"/>
+  <rect x="207" y="249" width="75" height="17" rx="6" fill="#e5e9fb"/>
+  <rect x="218" y="244" width="53" height="10" rx="3" fill="#fff"/>
+  <g stroke="#ffcc72" fill="none" stroke-width="8" stroke-linecap="round">
+    <path d="M312 216q23 26 0 52m24-72q40 45 0 92m24-113q59 67 0 134"/>
+    <path d="M505 216q-23 26 0 52m-24-72q-40 45 0 92m-24-113q-59 67 0 134"/>
+  </g>
+  <!-- One bridge on the wired bus -->
+  <rect x="540" y="177" width="146" height="132" rx="22" fill="#151735"/>
+  <rect x="540" y="169" width="146" height="132" rx="22" fill="#fff"/>
+  <rect x="555" y="184" width="116" height="102" rx="11" fill="#294461"/>
+  <path stroke="#74e1c4" fill="none" stroke-width="6" d="M574 263v-28h14v-23h14v23h16v-23h17v23h18v28"/>
+  <circle cx="574" cy="263" r="7" fill="#ffcc72"/><circle cx="653" cy="263" r="7" fill="#74e1c4"/>
+  <path d="M686 224h130m-130 21h130" stroke="#74e1c4" stroke-width="7"/>
+  <rect x="816" y="110" width="143" height="237" rx="13" fill="#8787be"/>
+  <rect x="816" y="103" width="143" height="237" rx="13" fill="#d3d8ed"/>
+  <rect x="831" y="121" width="113" height="204" rx="5" fill="#252444"/>
+  <path d="M839 160h97m-97 129h97" stroke="#f4f3ff" stroke-width="48"/>
+  <path d="M843 157h91m-91 127h91" stroke="#514d7c" stroke-width="15" stroke-dasharray="17 6"/>
+  <path d="M839 225h97" stroke="#257882" stroke-width="55"/>
+  <path d="M847 210h40" stroke="#90efd2" stroke-width="7" stroke-dasharray="7 7"/>
+  <path d="M847 237h50" stroke="#bfe7ef" stroke-width="6"/>
+  <g font-family="Arial, sans-serif" text-anchor="middle" font-size="32" font-weight="bold" fill="#fff">
+    <text x="408" y="88" fill="#ffce78">Радио</text><text x="408" y="126" fill="#ffce78" font-size="28" font-weight="normal">ESP-NOW</text>
+    <text x="751" y="198" fill="#90efd2" font-size="28">CAN</text>
+    <text x="175" y="416">Кнопка</text><text x="613" y="416">Мост</text><text x="884" y="416">Щит</text>
+    <g fill="#c8ccec" font-size="28" font-weight="normal"><text x="175" y="454">ESPHome</text><text x="613" y="454">ESPHome</text><text x="884" y="454">LightHub</text></g>
+  </g>
+</svg>

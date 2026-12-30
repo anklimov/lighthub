@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="552" viewBox="0 0 1000 552" role="img" aria-labelledby="title description">
+  <title id="title">У одного светильника два способа управления</title>
+  <desc id="description">Клавиша подключена к LightSpot, который включает лампу. Панель ESPHome по проводу CAN передаёт команды и получает от LightSpot состояние выхода.</desc>
+  <defs>
+    <linearGradient id="white" x2=".2" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#d8dced"/></linearGradient>
+    <radialGradient id="glow"><stop stop-color="#ffc559" stop-opacity=".85"/><stop offset="1" stop-color="#ffe2a3" stop-opacity="0"/></radialGradient>
+    <marker id="arrow" markerWidth="4" markerHeight="4" refX="3.3" refY="2" orient="auto"><path fill="#554891" d="M0 0l4 2-4 2z"/></marker>
+    <marker id="back" markerWidth="4" markerHeight="4" refX="3.3" refY="2" orient="auto"><path fill="#147669" d="M0 0l4 2-4 2z"/></marker>
+  </defs>
+  <rect width="1000" height="552" rx="22" fill="#f3f1fb"/>
+  <g stroke-width="8" fill="none" stroke="#554891" marker-end="url(#arrow)">
+    <path d="M242 132H388"/><path d="M609 132H770"/>
+    <path d="M340 396H432Q458 396 458 370V286"/>
+  </g>
+  <path d="M542 282V435Q542 462 513 462H345" stroke-width="8" stroke="#147669" fill="none" marker-end="url(#back)"/>
+  <!-- Rocker switch -->
+  <rect x="76" y="66" width="149" height="150" rx="23" fill="#d2cfea"/>
+  <rect x="76" y="58" width="149" height="150" rx="23" fill="url(#white)" stroke="#908eb6" stroke-width="3"/>
+  <rect x="103" y="78" width="95" height="111" rx="10" fill="#8884ae"/>
+  <path d="M108 87q0-5 5-5h75q5 0 5 5l-4 89h-77z" fill="#fff"/>
+  <path d="M112 176h77l4 8h-85z" fill="#c1c6e1"/>
+  <rect x="133" y="100" width="36" height="6" rx="3" fill="#50b9a2"/>
+  <!-- Small controller -->
+  <rect x="414" y="63" width="172" height="149" rx="26" fill="#114653"/>
+  <rect x="414" y="56" width="172" height="146" rx="26" fill="#1e817b"/>
+  <path d="M429 92h142m-142 74h142" stroke="#62c6ab" stroke-width="6"/>
+  <g fill="#e1edee"><circle cx="451" cy="74" r="8"/><circle cx="477" cy="74" r="8"/><circle cx="523" cy="74" r="8"/><circle cx="549" cy="74" r="8"/><circle cx="451" cy="184" r="8"/><circle cx="477" cy="184" r="8"/><circle cx="523" cy="184" r="8"/><circle cx="549" cy="184" r="8"/></g>
+  <rect x="474" y="108" width="52" height="41" rx="6" fill="#192b47"/>
+  <path d="M440 116h34m52 0h18l13-14m-117 42h34m52 0h34" stroke="#77ccae" stroke-width="4" fill="none"/>
+  <circle cx="444" cy="116" r="7" fill="#f8d660"/>
+  <!-- Light -->
+  <circle cx="852" cy="129" r="129" fill="url(#glow)"/>
+  <path d="M852 0v74" stroke="#362d57" stroke-width="7"/>
+  <circle cx="852" cy="149" r="34" fill="#fff9cd" stroke="#efa230" stroke-width="4"/>
+  <path d="M784 147l41-74h54l41 74z" fill="#39335f"/><path d="M841 73l-18 74h-22l36-74" fill="#575283"/>
+  <path d="M785 148h134" stroke="#ffb133" stroke-width="7" stroke-linecap="round"/>
+  <path d="M852 196v17m-49-33-14 16m111-16 14 16" stroke="#eb982b" stroke-width="6" stroke-linecap="round"/>
+  <!-- Panel -->
+  <rect x="57" y="344" width="256" height="167" rx="21" fill="#bbb9d4"/>
+  <rect x="57" y="336" width="256" height="167" rx="21" fill="#21203e"/>
+  <rect x="71" y="350" width="228" height="139" rx="11" fill="#37345e"/>
+  <g fill="#282449" font-family="Arial, sans-serif" font-size="33" font-weight="bold" text-anchor="middle">
+    <text x="150" y="263">Клавиша</text><text x="500" y="263">LightSpot</text><text x="852" y="263">Свет</text>
+    <text x="185" y="401" fill="#fff">Прихожая</text>
+    <text x="200" y="452" fill="#9aedd5" font-size="29">Включено</text>
+    <circle cx="109" cy="442" r="9" fill="#ffca61"/>
+  </g>
+  <g font-family="Arial, sans-serif" font-size="32" fill="#282449">
+    <text x="589" y="361" font-weight="bold">Панель ESPHome</text>
+    <text x="589" y="412" fill="#554891">↑ Команда по CAN</text>
+    <text x="589" y="466" fill="#147669">↓ Ответ от реле</text>
+  </g>
+</svg>
