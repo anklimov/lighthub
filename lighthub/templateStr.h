@@ -13,8 +13,20 @@ public:
     templateStream(char *s, short sfx=0) : str(s), pos(0), val(NULL), valpos(0), bucket(0),suffix(sfx) {buffer[0]='\0'; }
 
     // Stream methods
-    virtual int available() { return str[pos]; }
+    bool readTopic(char *dest, size_t capacity) {
+        if (!capacity || !str) return false;
+        const size_t n = readBytesUntil('\0', dest, capacity - 1);
+        dest[n] = 0;
+        if (n == capacity - 1 && read() > 0) {
+            dest[0] = 0;
+            errorSerial << F("MQTT: emit too long") << endl;
+            return false;
+        }
+        return true;
+    }
+    virtual int available() { return str ? str[pos] : 0; }
     virtual int read() {
+        if (!str) return -1;
         if (bucket) 
             
             {   int ch = bucket;
@@ -41,7 +53,7 @@ public:
 
          if (val)
          {  
-            char ch = val[valpos];
+            uint8_t ch = val[valpos];
             if (ch)
                 {
                   valpos++;
@@ -53,7 +65,7 @@ public:
 
          if (str)
          {
-            char ch = str[pos];
+            uint8_t ch = str[pos];
             if (ch)
                 {
                     pos++;
@@ -83,10 +95,10 @@ public:
             if (topics && topics->type == aJson_Object)
                 {
                  aJsonObject *valObj = aJson.getObjectItem(topics, key);
-                 if (valObj->type == aJson_String) return valObj->valuestring;
+                 if (valObj && valObj->type == aJson_String) return valObj->valuestring;
 
                 }
-             if (suffix && (suffix<suffixNum) && !strcmp(key,"sfx"))  
+             if (suffix > 0 && size_t(suffix) < suffixNum && !strcmp(key,"sfx"))
                             {
                             //debugSerial<<F("Template: Suffix=")<<suffix<<endl;    
                             buffer[0]='/';       

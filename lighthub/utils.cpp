@@ -287,15 +287,15 @@ void printFloatValueToStr(char *valstr, float value) {
 
 int log(const char *str, ...)//TODO: __FlashStringHelper str support
 {
-    int i, count=0, j=0, flag=0;
+    int i, count=0, j=0;
     char temp[ARDBUFFER+1];
     for(i=0; str[i]!='\0';i++)  if(str[i]=='%')  count++; //Evaluate number of arguments required to be printed
 
     va_list argv;
-    va_start(argv, count);
+    va_start(argv, str);
     for(i=0,j=0; str[i]!='\0';i++) //Iterate over formatting string
     {
-        if(str[i]=='%')
+        if(str[i]=='%' && str[i+1])
         {
             //Clear buffer
             temp[j] = '\0';
@@ -333,6 +333,7 @@ int log(const char *str, ...)//TODO: __FlashStringHelper str support
         }
     };
 
+    va_end(argv);
     debugSerialPort.println(); //Print trailing newline
     return count + 1; //Return number of arguments detected
 }
@@ -487,50 +488,45 @@ void printIPAddress(IPAddress ipAddress) {
 }
 
 
-char* setTopic(char* buf, int8_t buflen, topicType tt, const char* suffix)
+bool appendTopic(char *buf, size_t capacity, const char *part, bool progmem)
 {
-  aJsonObject *_root = NULL;
-  aJsonObject *_l2 = NULL;
-
-if (topics && topics->type == aJson_Object)
-  {
-    _root = aJson.getObjectItem(topics, "root");
-    switch (tt) {
-      case T_OUT:
-      _l2 = aJson.getObjectItem(topics, "out");
-      break;
-      case T_BCST:
-      _l2 = aJson.getObjectItem(topics, "bcst");
-      break;
+    if (!buf || !capacity || !part) return false;
+    size_t pos = strnlen(buf, capacity);
+    while (pos < capacity) {
+        char ch = progmem ? pgm_read_byte(part) : *part;
+        ++part;
+        buf[pos++] = ch;
+        if (!ch) return true;
     }
-
-
-    }
-if  (_root && _root->type == aJson_String) strncpy(buf,_root->valuestring,buflen);
-  else strncpy_P(buf,homeTopic,buflen);
-strncat(buf,"/",buflen);
-
-if (_l2 && _l2->type == aJson_String) strncat(buf,_l2->valuestring,buflen);
-  else
-  switch (tt) {
-    case T_DEV:
-    strncat(buf,deviceName,buflen);
-    break;
-    case T_OUT:
-    strncat_P(buf,outTopic,buflen);
-    break;
-    case T_BCST:
-    strncat_P(buf,inTopic,buflen); /////
-    break;
-  }
-
-if (tt!=T_ROOT)
-{
-        strncat(buf,"/",buflen);
-        if (suffix) strncat(buf,suffix,buflen);
+    buf[0] = 0;
+    errorSerial << F("MQTT: topic too long") << endl;
+    return false;
 }
-return buf;
 
+bool setTopic(char *buf, size_t capacity, topicType tt, const char *suffix)
+{
+    if (!buf || !capacity) return false;
+    buf[0] = 0;
+    const char *rootName = getStringFromJson(topics, "root");
+    if (!appendTopic(buf, capacity, rootName ? rootName : homeTopic, !rootName) ||
+        !appendTopic(buf, capacity, "/")) return false;
+    if (tt == T_ROOT) return true;
+    if (tt == T_DEV) {
+        if (!appendTopic(buf, capacity, deviceName)) return false;
+    } else {
+        const char *name = getStringFromJson(topics, tt == T_OUT ? "out" : "bcst");
+        if (!appendTopic(buf, capacity, name ? name : (tt == T_OUT ? outTopic : inTopic), !name))
+            return false;
+    }
+    return appendTopic(buf, capacity, "/") && (!suffix || appendTopic(buf, capacity, suffix));
+}
+
+bool setOutputTopic(char *buf, size_t capacity, const char *name)
+{
+    if (!buf || !capacity || !name) return false;
+    if (!strchr(name, '/')) return setTopic(buf, capacity, T_OUT, name);
+    buf[0] = 0;
+    return appendTopic(buf, capacity, name);
 }
 
 
@@ -763,9 +759,7 @@ switch (cmdType)
 
     templateStream ts(emit->valuestring,suffix);
     char addrstr[MQTT_TOPIC_LENGTH];
-    //ts.setTimeout(0);
-    addrstr[ts.readBytesUntil('\0',addrstr,sizeof(addrstr))]='\0';
-    debugSerial << F("Emit: <")<<emit->valuestring<<"> "<<addrstr<< F(" -> ")<<emitCommand<<endl;    
+    const bool valid = ts.readTopic(addrstr, sizeof(addrstr));
     /*
     TODO implement
     #ifdef WITH_DOMOTICZ
@@ -783,9 +777,9 @@ switch (cmdType)
    
     //strncpy(addrstr,emit->valuestring,sizeof(addrstr));
   
-    if (mqttClient.connected() && !ethernetIdleCount)
+    if (valid && mqttClient.connected() && !ethernetIdleCount &&
+        (strchr(addrstr, '/') || setTopic(addrstr, sizeof(addrstr), T_OUT, emit->valuestring)))
     {
-    if (!strchr(addrstr,'/')) setTopic(addrstr,sizeof(addrstr),T_OUT,emit->valuestring); ///ChangeMe - if no '/' in addr - template not working
     
     debugSerial << F("MQTT: ")<<addrstr<< F(" -> ")<<emitCommand<<endl;  
     mqttClient.publish(addrstr, emitCommand , true);

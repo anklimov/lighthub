@@ -35,13 +35,9 @@ int abstractCh::publishTopic(const char* topic, const char * value, const char* 
  if (!isNotRetainingStatus()) return 0;
     if (topic)
      {
-       strncpy(addrstr,topic,sizeof(addrstr));
-       if (!strchr(addrstr,'/')) setTopic(addrstr,sizeof(addrstr),T_OUT,topic);
-       strncat(addrstr,subtopic,sizeof(addrstr)-1);
-       if (suffix)
-       {
-         strncat(addrstr,suffix,sizeof(addrstr)-1);
-       }
+       if (!setOutputTopic(addrstr, sizeof(addrstr), topic) ||
+           (subtopic && !appendTopic(addrstr, sizeof(addrstr), subtopic)) ||
+           (suffix && !appendTopic(addrstr, sizeof(addrstr), suffix))) return 0;
        if (mqttClient.connected() && lanStatus == OPERATION  && !ethernetIdleCount)
                        {
                         return mqttClient.publish(addrstr, value, true);

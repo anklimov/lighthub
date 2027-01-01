@@ -27,7 +27,8 @@ public:
     colorChannel():iaddr(0),numArgs(0) {};
     /// Attach to an item; retrieve and store the base address and the number of channel addresses.
     void link (Item * _item) {
-                          abstractOut::link(_item); 
+                          abstractOut::link(_item);
+                          if (!item) return; // driverFactory detaches the shared driver with link(nullptr).
                           iaddr = item->getArg();        //Once retrieve and store base address
                           if (iaddr<0) iaddr=-iaddr;
                           numArgs = item->getArgCount(); // and how many addresses is configured

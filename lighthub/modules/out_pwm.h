@@ -24,7 +24,7 @@
  *
  * On Mega2560 the hardware PWM of timers 3 and 4 is reconfigured to a
  * 4000 Hz frequency (prescaler = 2) so the white channels stay in sync
- * with the RGB ones. On ESP32 the driver is a stub (no PWM yet).
+ * with the RGB ones. ESP32 uses 8-bit LEDC at 1 kHz.
  *
  * Accepts the standard colorChannel control suffixes: /set (percent or
  * color value), /HSV, /cmd ON/OFF.

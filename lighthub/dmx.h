@@ -139,7 +139,7 @@ void artnetSetup();
  * @param minCh First channel (1-based) to accept.
  * @param maxCh Last channel (1-based) to accept.
  */
-void artnetSetChans(uint8_t minCh, uint8_t maxCh);
+void artnetSetChans(uint16_t minCh, uint16_t maxCh);
 /**
  * @brief DMX housekeeping called from the main loop: propagates changes
  * and services pending DMX-in updates.

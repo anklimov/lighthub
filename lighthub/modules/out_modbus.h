@@ -19,7 +19,7 @@ class mbPersistent : public chPersistent  {
 
 public:
 
-  int baud;
+  uint32_t baud;
   serialParamType serialParam;
   uint16_t pollingInterval;
   uint32_t timestamp;
@@ -87,7 +87,7 @@ protected:
     mbPersistent * store;
     bool getConfig();
     bool readModbus(uint16_t reg, int regType, int count, const char *param = nullptr);
-    itemCmd  findRegister(uint16_t registerNum, uint16_t posInBuffer, uint8_t regType, uint16_t registerFrom, uint16_t registerTo, bool doExecution = true, bool * submitParam = NULL);
+    itemCmd findRegister(uint16_t registerNum, uint16_t posInBuffer, uint8_t regType, uint16_t registerFrom, uint16_t registerTo, bool doExecution = true, bool *submitParam = nullptr, uint8_t depth = 0);
     void pollModbus(aJsonObject * reg, int regType);
     void initLine();
     int  sendModbus(char * paramName, aJsonObject * outValue, uint8_t attempt);
@@ -96,6 +96,6 @@ protected:
     int  createLastMeasured(aJsonObject * execObj);
     aJsonObject * getLastMeasured(char * name);
     aJsonObject * getLastMeasured(aJsonObject * execObj);
-    void setLastMeasured(aJsonObject * execObj, int val);
+    void setLastMeasured(aJsonObject * execObj, int32_t val);
 };
 #endif

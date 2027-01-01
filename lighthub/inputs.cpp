@@ -405,13 +405,12 @@ void Input::counterPoll() {
 
     aJsonObject *emit = aJson.getObjectItem(inputObj, "emit");
     if (emit && emit->type == aJson_String) {
-        char valstr[10];
-        char addrstr[MQTT_TOPIC_LENGTH];
-        strncpy(addrstr,emit->valuestring,sizeof(addrstr));
-        if (!strchr(addrstr,'/')) setTopic(addrstr,sizeof(addrstr),T_OUT,emit->valuestring);
-        sprintf(valstr, "%ld", counterValue);
 #if not defined(NOIP)
-        if (mqttClient.connected() && !ethernetIdleCount)
+        char valstr[12]; // signed 32-bit counter including sign and NUL
+        char addrstr[MQTT_TOPIC_LENGTH];
+        snprintf(valstr, sizeof(valstr), "%ld", counterValue);
+        if (mqttClient.connected() && !ethernetIdleCount &&
+            setOutputTopic(addrstr, sizeof(addrstr), emit->valuestring))
             mqttClient.publish(addrstr, valstr);
 #endif
         setNextPollTime(millis());// + DHT_POLL_DELAY_DEFAULT);
@@ -536,7 +535,7 @@ void Input::setNextPollTime(unsigned long pollTime) {
             nextPollMillisValue[i] = pollTime;
             return;
         } else if (nextPollMillisPin[i] == 0) {
-            nextPollMillisPin[i] == pin;
+            nextPollMillisPin[i] = pin;
             nextPollMillisValue[i] = pollTime;
             return;
         }
@@ -591,17 +590,16 @@ debugSerial << F("IN:") << pin << F(" DHT22 type. T=") << temp << F("°C H=") <<
 #endif
         char valstr[10];
 
-        strncpy(addrstr, emit->valuestring, sizeof(addrstr));
-        if (!strchr(addrstr,'/')) setTopic(addrstr,sizeof(addrstr),T_OUT,emit->valuestring);
-        strcat(addrstr, "T");
-        printFloatValueToStr(valstr, temp);
 #if not defined(NOIP)
-        if (mqttClient.connected()  && !ethernetIdleCount)
+        if (mqttClient.connected() && !ethernetIdleCount &&
+            setOutputTopic(addrstr, sizeof(addrstr), emit->valuestring) &&
+            appendTopic(addrstr, sizeof(addrstr), "T")) {
+            printFloatValueToStr(valstr, temp);
             mqttClient.publish(addrstr, valstr);
-        addrstr[strlen(addrstr) - 1] = 'H';
-        printFloatValueToStr(valstr, humidity);
-        if (mqttClient.connected()  && !ethernetIdleCount)
+            addrstr[strlen(addrstr) - 1] = 'H';
+            printFloatValueToStr(valstr, humidity);
             mqttClient.publish(addrstr, valstr);
+        }
 #endif
 
     } 
@@ -1205,26 +1203,23 @@ if (mqttClient.connected() && !ethernetIdleCount)
 {
         char addrstr[MQTT_TOPIC_LENGTH];
         aJsonObject *edge = newValue ? scmd : rcmd;
+        bool valid;
         if (edge && edge->type == aJson_String && strstr(emit->valuestring, "${"))
         {
             // Explicit string commands no longer pass through executeCommand.
             templateStream topic(emit->valuestring, 0);
-            addrstr[topic.readBytesUntil('\0', addrstr, sizeof(addrstr) - 1)] = '\0';
+            valid = topic.readTopic(addrstr, sizeof(addrstr)) &&
+                    (strchr(addrstr,'/') || setTopic(addrstr, sizeof(addrstr), T_OUT, emit->valuestring));
         }
         else
         {
-            strncpy(addrstr, emit->valuestring, sizeof(addrstr) - 1);
-            addrstr[sizeof(addrstr) - 1] = '\0';
+            valid = setOutputTopic(addrstr, sizeof(addrstr), emit->valuestring);
         }
-        if (!strchr(addrstr,'/')) setTopic(addrstr,sizeof(addrstr),T_OUT,emit->valuestring);
-
-        if (newValue) {  //send set command
-            if (!scmd) {mqttClient.publish(addrstr, "ON", true); debugSerial<<F("Emit:")<<addrstr<< F("->") << "ON"<<endl;}
-            else if ((scmd->type == aJson_String) && strlen(scmd->valuestring))
-                {mqttClient.publish(addrstr, scmd->valuestring, true);debugSerial<<F("Emit:")<<addrstr<< F("->") << scmd->valuestring<<endl;}
-        } else {  //send reset command
-            if (!rcmd) {mqttClient.publish(addrstr, "OFF", true);debugSerial<<F("Emit:")<<addrstr<< F("->") << "OFF"<<endl;}
-            else if ((rcmd->type == aJson_String) && strlen(rcmd->valuestring)) {mqttClient.publish(addrstr, rcmd->valuestring, true);debugSerial<<F("Emit:")<<addrstr<< F("->") << rcmd->valuestring<<endl;}
+        const char *value = !edge ? (newValue ? "ON" : "OFF") :
+                            edge->type == aJson_String ? edge->valuestring : nullptr;
+        if (valid && value && *value) {
+            mqttClient.publish(addrstr, value, true);
+            debugSerial << F("Emit:") << addrstr << F("->") << value << endl;
         }
 }
 #endif //NOIP
@@ -1285,12 +1280,11 @@ void Input::onAnalogChanged(itemCmd newValue) {
 //        } else
 //#endif
               char addrstr[MQTT_TOPIC_LENGTH];
-              strncpy(addrstr,emit->valuestring,sizeof(addrstr));
-              if (!strchr(addrstr,'/')) setTopic(addrstr,sizeof(addrstr),T_OUT,emit->valuestring);
               char strVal[16];
               newValue.toString(strVal,sizeof(strVal),FLAG_PARAMETERS);
 
-              if (mqttClient.connected() && !ethernetIdleCount)
+              if (mqttClient.connected() && !ethernetIdleCount &&
+                  setOutputTopic(addrstr, sizeof(addrstr), emit->valuestring))
                   mqttClient.publish(addrstr, strVal, true);
 }
 #endif //NOIP

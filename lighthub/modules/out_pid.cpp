@@ -17,9 +17,9 @@ bool out_pid::getConfig()
   bool limits = false;
 
   // Retrieve and store 
-  if (!store || !item || !item->itemArg || (item->itemArg->type != aJson_Array) || aJson.getArraySize(item->itemArg)<1)
+  if (!store || !item || !item->itemVal || !item->itemArg || (item->itemArg->type != aJson_Array) || aJson.getArraySize(item->itemArg)<1)
   {
-    errorSerial<<F("PID: config failed:")<<(bool)store<<F(",")<<(bool)item<<F(",")<<(bool)item->itemArg<<F(",")<<(item->itemArg->type != aJson_Array)<<F(",")<< (aJson.getArraySize(item->itemArg)<2)<<endl;
+    errorSerial << F("PID: config failed") << endl;
     return false;
   }
 
@@ -32,7 +32,7 @@ bool out_pid::getConfig()
    double outMin=0.;  
    double outMax=255.;
    float  dT=5.;
-   uint32_t   alarmTO=PERIOD_THERMOSTAT_FAILED;
+   uint16_t alarmTO = PERIOD_THERMOSTAT_FAILED / 1000UL;
 
    aJsonObject * param;         
    switch (aJson.getArraySize(kPIDObj))
@@ -49,8 +49,13 @@ bool out_pid::getConfig()
      case 6: //kP,kI,kD,dT, alarmTO, alarmVal
      case 5: //kP,kI,kD,dT, alarmTO
        param = aJson.getArrayItem(kPIDObj, 4);
-       if (param->type == aJson_Float) alarmTO=param->valuefloat;
-       else if (param->type == aJson_Int) alarmTO=param->valueint;         
+       if (param->type == aJson_Float) {
+         if (!(param->valuefloat >= 0 && param->valuefloat <= UINT16_MAX)) return false;
+         alarmTO = param->valuefloat;
+       } else if (param->type == aJson_Int) {
+         if (param->valueint < 0 || param->valueint > UINT16_MAX) return false;
+         alarmTO = param->valueint;
+       }
 
      case 4: //kP,kI,kD,dT
        param = aJson.getArrayItem(kPIDObj, 3);
@@ -190,7 +195,7 @@ if (store && store->pid && (Status() == CST_INITIALIZED) && item && (item->getCm
             store->prevOut=store->output;
           }
       }
-      if(!store->alarmArmed && store->alarmTimeout && isTimeOver(store->alarmTimer,millis(),store->alarmTimeout*1000) )
+      if(!store->alarmArmed && store->alarmTimeout && isTimeOver(store->alarmTimer,millis(),store->alarmTimeout*1000UL) )
         {
           store->alarmArmed=true;
           alarm(true);

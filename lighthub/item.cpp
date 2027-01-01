@@ -285,6 +285,7 @@ if (driver)
                          if (getCmd()) setFlag(FLAG_COMMAND);
                          if (itemVal)  setFlag(FLAG_PARAMETERS);
                 }
+        else errorSerial << F("Setup failed: ") << itemArr->name << endl;
         return true;
        }
 else return false;
@@ -2008,10 +2009,8 @@ int Item::SendStatus(long sendFlags, char * subItem) {
                       #if not defined (NOIP)
                       if (mqttClient.connected()  && !ethernetIdleCount)
                       {
-                        if (!subItem )
+                        if (!subItem && setTopic(addrstr, sizeof(addrstr), T_OUT, itemArr->name))
                         {
-                        setTopic(addrstr,sizeof(addrstr),T_OUT);
-                        strncat(addrstr, itemArr->name, sizeof(addrstr)-1);
                           
 
                         if (sendFlags & FLAG_PARAMETERS && st.getCmd() != CMD_OFF && st.getCmd() != CMD_HALT &&
@@ -2042,36 +2041,19 @@ int Item::SendStatus(long sendFlags, char * subItem) {
             // myhome/s_out/item/cmd
             // myhome/s_out/item/set
 
-          if ((st.isValue() && (sendFlags & FLAG_PARAMETERS) || (sendFlags & FLAG_SEND_DELAYED)))
+          auto statusTopic = [&](uint8_t suffix) {
+              return setTopic(addrstr, sizeof(addrstr), T_OUT, itemArr->name) &&
+                     (!subItem || (appendTopic(addrstr, sizeof(addrstr), "/") &&
+                                   appendTopic(addrstr, sizeof(addrstr), subItem))) &&
+                     appendTopic(addrstr, sizeof(addrstr), "/") &&
+                     appendTopic(addrstr, sizeof(addrstr), suffix_P[suffix], true);
+          };
+          uint8_t suffix = st.getSuffix();
+          if (sendFlags & FLAG_SEND_DELAYED) suffix = S_DELAYED;
+          else if (suffix != S_FAN && suffix != S_VAL) suffix = S_SET;
+          if (((st.isValue() && (sendFlags & FLAG_PARAMETERS)) || (sendFlags & FLAG_SEND_DELAYED)) &&
+              statusTopic(suffix))
              {
-              setTopic(addrstr,sizeof(addrstr),T_OUT);
-              strncat(addrstr, itemArr->name, sizeof(addrstr)-1);
-              if (subItem) 
-                            {
-                            strncat(addrstr, "/", sizeof(addrstr)-1);    
-                            strncat(addrstr, subItem, sizeof(addrstr)-1);
-                            }
-
-              strncat(addrstr, "/", sizeof(addrstr)-1);
-              
-   //           if (sendFlags & FLAG_SEND_DELAYED)
-   //                  strncat_P(addrstr, DEL_P, sizeof(addrstr)-1);
-   //           else   strncat_P(addrstr, SET_P, sizeof(addrstr)-1); 
-
-              if (sendFlags & FLAG_SEND_DELAYED)
-                     strncat_P(addrstr, suffix_P[S_DELAYED], sizeof(addrstr)-1);
-              else   
-                    switch (st.getSuffix())
-                    {
-                    case S_FAN:
-                    strncat_P(addrstr, suffix_P[S_FAN], sizeof(addrstr)-1);   
-                    break;  
-                    case S_VAL:
-                    strncat_P(addrstr, suffix_P[S_VAL], sizeof(addrstr)-1);   
-                    break;                      
-                    default:    
-                    strncat_P(addrstr, suffix_P[S_SET], sizeof(addrstr)-1); 
-                    }
 
 
         // Preparing parameters payload //////////
@@ -2105,7 +2087,7 @@ int Item::SendStatus(long sendFlags, char * subItem) {
               }
 
 
-              if (sendFlags & FLAG_COMMAND)
+              if ((sendFlags & FLAG_COMMAND) && statusTopic(st.getSuffix() == S_FAN ? S_FAN : S_CMD))
               {
               if (!subItem)  
               // Some additional preparing for extended set of commands:
@@ -2141,19 +2123,6 @@ int Item::SendStatus(long sendFlags, char * subItem) {
                    else //for subItems - transpatent print
                    st.toString(cmdstr,sizeof(cmdstr),sendFlags);//FLAG_COMMAND | FLAG_PARAMETERS); 14/02/26
 
-              setTopic(addrstr,sizeof(addrstr),T_OUT);
-              strncat(addrstr, itemArr->name, sizeof(addrstr)-1);
-              if (subItem) 
-                            {
-                            strncat(addrstr, "/", sizeof(addrstr)-1);    
-                            strncat(addrstr, subItem, sizeof(addrstr)-1);
-                            }
-              strncat(addrstr, "/", sizeof(addrstr)-1);
-//              strncat_P(addrstr, CMD_P, sizeof(addrstr)-1);
-              if (st.getSuffix() == S_FAN)
-                    strncat_P(addrstr, suffix_P[S_FAN], sizeof(addrstr)-1);   
-              else  strncat_P(addrstr, suffix_P[S_CMD], sizeof(addrstr)-1);              
-
               debugSerial<<F("Pub: ")<<addrstr<<F("->")<<cmdstr<<endl;
               #if not defined (NOIP)
               if (mqttClient.connected()  && !ethernetIdleCount)
@@ -2169,23 +2138,12 @@ int Item::SendStatus(long sendFlags, char * subItem) {
               #endif   
               }
 // Send ctrl
-              if (sendFlags & FLAG_FLAGS)
+              if ((sendFlags & FLAG_FLAGS) && statusTopic(S_CTRL))
             {
               if (getFlag(FLAG_FREEZED)) strcpy_P(cmdstr, FREEZE_P);
               else if (getFlag(FLAG_DISABLED)) strcpy_P(cmdstr, DISABLE_P);
               else strcpy_P(cmdstr, ENABLE_P);   
               //else strcpy_P(cmdstr, UNFREEZE_P); 
-
-              setTopic(addrstr,sizeof(addrstr),T_OUT);
-              strncat(addrstr, itemArr->name, sizeof(addrstr)-1);
-              if (subItem) 
-                            {
-                            strncat(addrstr, "/", sizeof(addrstr)-1);    
-                            strncat(addrstr, subItem, sizeof(addrstr)-1);
-                            }
-              strncat(addrstr, "/", sizeof(addrstr)-1);
-              //strncat_P(addrstr, CTRL_P, sizeof(addrstr)-1);
-              strncat_P(addrstr, suffix_P[S_CTRL], sizeof(addrstr)-1);        
 
               debugSerial<<F("Pub: ")<<addrstr<<F("->")<<cmdstr<<endl;
               #if not defined (NOIP)
@@ -2534,11 +2492,8 @@ int Item::checkFM() {
     char *outch;
     char addrstr[32];
 
-    //strcpy_P(addrstr, outprefix);
-    setTopic(addrstr,sizeof(addrstr),T_OUT);
-
-    strncat(addrstr, itemArr->name, sizeof(addrstr) - 1);
-    strncat(addrstr, "_stat", sizeof(addrstr) - 1);
+    const bool validTopic = setTopic(addrstr, sizeof(addrstr), T_OUT, itemArr->name) &&
+                            appendTopic(addrstr, sizeof(addrstr), "_stat");
 
     // aJson.addStringToObject(out,"type",   "rect");
 
@@ -2630,7 +2585,7 @@ int Item::checkFM() {
 
     outch = aJson.print(out);
 #if not defined(NOIP)
-    if (mqttClient.connected()  && !ethernetIdleCount)
+    if (validTopic && mqttClient.connected() && !ethernetIdleCount)
         mqttClient.publish(addrstr, outch);
 #endif
     free(outch);
@@ -2681,6 +2636,8 @@ int Item::checkModbusDimmer() {
             break;
         default:
             debugSerial<<F("MB: Not supported reg type\n");
+            modbusBusy = 0;
+            return -4;
     }
 
     if (result == node.ku8MBSuccess) {

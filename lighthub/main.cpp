@@ -248,7 +248,7 @@ debugSerial<<F("Deleting conf. RAM was:")<<freeRam();
     deviceName = NULL;
     brokers = 0;
 
-  #ifdef _dmxout
+  #ifdef _dmxin
   dmxArr = NULL;
   #endif
   #ifdef _owire
@@ -438,7 +438,7 @@ int inTopic (char * topic,  topicType tt)
 char buf[MQTT_TOPIC_LENGTH + 1];
 int pfxlen;
 int intopic;
-  setTopic(buf,sizeof(buf)-1,tt);
+  if (!setTopic(buf, sizeof(buf), tt)) return 0;
   pfxlen = strlen(buf);
   intopic = strncmp(topic, buf, pfxlen);
   // debugSerial<<buf<<" "<<pfxlen<<" "<<intopic<<endl;
@@ -456,8 +456,6 @@ void mqttCallback(char *topic, byte *payload, unsigned int length)
     if (suffix && !strcmp_P(suffix + 1, canEvents_P)) return;
 #endif
     if (!payload || !length) {debugSerial<<F("\n")<<F("Empty: [")<<topic<<F("]")<<endl;return;}
-    payload[length] = 0;
-
     int fr = freeRam();
 
     debugSerial<<F("MQTT:")<<fr<<F(":[")<<topic<<F("] ");
@@ -467,12 +465,20 @@ void mqttCallback(char *topic, byte *payload, unsigned int length)
         return;// -2;
     }
     
+    // PubSubClient supplies topic and payload in one packet. A full packet
+    // has no spare byte after the payload. Reuse the topic space for the NUL.
+    char savedTopic[MQTT_TOPIC_LENGTH];
+    savedTopic[0] = 0;
+    if (!appendTopic(savedTopic, sizeof(savedTopic), topic)) return;
+    memmove(topic, payload, length);
+    topic[length] = 0;
+    payload = reinterpret_cast<byte *>(topic);
+    topic = savedTopic;
     statusLED.flash(ledBLUE);
     debugSerial<<F("\"")<<(char*)payload<<F("\"")<<endl;
    
     short pfxlen  = 0;
     char * itemName = NULL;
-    char savedTopic[MQTT_TOPIC_LENGTH] = "";
     bool forLocal=false;
     bool forBcast=false;
     aJsonObject * remoteConfig = NULL;
@@ -492,7 +498,7 @@ if  (lanStatus == RETAINING_COLLECTING)
                 if (!pfxlen)  return; // Not command topic
                 if (strrchr(topic,'$')) return;
                 debugSerial<<F("MQTT: CleanUp retained topic ")<<topic<<endl;
-                mqttClient.deleteTopic(topic);
+                mqttClient.publish(topic, "", true);
                 }
             return;     
            } 
@@ -500,15 +506,9 @@ if  (lanStatus == RETAINING_COLLECTING)
  }
 else
 {
-     /*   pfxlen=inTopic(topic,T_DEV);
-        if (!pfxlen) pfxlen = inTopic(topic,T_BCST);  
-           else // Personal device topic
-               strncpy(savedTopic,topic,sizeof(savedTopic)-1);   //Save topic to delete after exec
-*/
         pfxlen=inTopic(topic,T_DEV);
         if (pfxlen)
         {
-            strncpy(savedTopic,topic,sizeof(savedTopic)-1);   //Save topic to delete after exec
             forLocal=true;  
         }
         else
@@ -533,7 +533,6 @@ else
                     while(*(topic+pfxlen) && *(topic+pfxlen)!='/') pfxlen++; //skip controller name
                     if (*(topic+pfxlen)=='/') pfxlen++;
                     debugSerial<<F("MQTT: remote command Item:")<<topic+pfxlen<<endl;
-                    strncpy(savedTopic,topic,sizeof(savedTopic)-1); //Save topic to delete after exec
                 }
                 else pfxlen=0;
                 }
@@ -548,8 +547,15 @@ else
 
     itemName=topic+pfxlen;
     // debugSerial<<itemName<<endl;
-    if(!strcmp_P(itemName,CMDTOPIC_P) && payload && (strlen((char*) payload)>1)) {
-        mqttClient.deleteTopic(topic);
+    if(!strcmp_P(itemName,CMDTOPIC_P) && strlen((char*)payload)>1) {
+        // Clear the retained command before executing it (it may reboot).
+        // publish() reuses the incoming payload, and this fork's deleteTopic()
+        // only fits 59 topic bytes. Stream the same empty retained PUBLISH.
+        static_assert(MQTT_TOPIC_LENGTH + 2 <= 128, "MQTT remaining length must fit one byte");
+        const uint8_t n = strlen(topic);
+        const uint8_t header[] = {MQTTPUBLISH | 1, uint8_t(n+2), 0, n};
+        if (mqttClient.write(header, sizeof(header)) != sizeof(header) ||
+            mqttClient.write(reinterpret_cast<const uint8_t *>(topic), n) != n) return;
         if (forLocal || forBcast)  cmd_parse ((char *)payload);
         //TODO implement for remote
         return;// -4;
@@ -557,17 +563,6 @@ else
   //if (itemName[0]=='$') return;// -6; //Skipping homie stuff
   if (strrchr(topic,'$')) return;
 
-
-/*
-  Item item(itemName);    
-  if (item.isValid() && (item.Ctrl((char *)payload)>0) && savedTopic[0] && lanStatus != RETAINING_COLLECTING)       
-
-  //if  (lanStatus != RETAINING_COLLECTING && (mqttClient.isRetained())) 
-        {
-           debugSerial<<F("MQTT: Complete. Remove topic ")<<savedTopic<<endl;
-           mqttClient.deleteTopic(savedTopic);   
-        }
- */
 
   bool succeeded = false;
 
@@ -593,10 +588,10 @@ else
  /// TODO bcast - scan CAN   
  #endif      
 
-if (succeeded && savedTopic[0] && lanStatus != RETAINING_COLLECTING)   
+if (succeeded && !forBcast && lanStatus != RETAINING_COLLECTING)
 {    
     debugSerial<<F("MQTT: Complete. Remove topic ")<<savedTopic<<endl;
-    mqttClient.deleteTopic(savedTopic);   
+    mqttClient.publish(savedTopic, "", true);
 }
  return;// -7;   
 }
@@ -807,21 +802,17 @@ lan_status lanLoop() {
 
                 //Unsubscribe from status topics..
                 //strncpy_P(buf, outprefix, sizeof(buf));
-                setTopic(buf,sizeof(buf),T_OUT);
-                strncat(buf, "+/+/#", sizeof(buf)); // Subscribing only on separated command/parameters topics
-                mqttClient.unsubscribe(buf);
+                if (setTopic(buf, sizeof(buf), T_OUT, "+/+/#")) mqttClient.unsubscribe(buf);
 
                 #ifdef CANDRV
-                setTopic(buf,sizeof(buf),T_ROOT);
-                LHCAN.subscribeTopics(buf,sizeof(buf));
+                if (setTopic(buf, sizeof(buf), T_ROOT)) LHCAN.subscribeTopics(buf, sizeof(buf));
                 #endif
                 
                 onMQTTConnect();
 
                 #ifdef CRYPT
-                setTopic(buf,sizeof(buf),T_ROOT);
-                strncat(buf, "+/$salt", sizeof(buf));      // Only on separated cmd/val topics
-                mqttClient.subscribe(buf);
+                if (setTopic(buf, sizeof(buf), T_ROOT) && appendTopic(buf, sizeof(buf), "+/$salt"))
+                    mqttClient.subscribe(buf);
                 #endif
 
                 lanStatus = OPERATION;//3;
@@ -1008,60 +999,53 @@ lan_status lanLoop() {
 }
 
 
+template<size_t N>
+static bool deviceTopic(char (&topic)[N], const char *suffix, const char *detail = nullptr) {
+    return setTopic(topic, N, T_DEV) && appendTopic(topic, N, suffix, true) &&
+           (!detail || (appendTopic(topic, N, "/") && appendTopic(topic, N, detail, true)));
+}
+
+// Reuse the caller's payload buffer. This fork's publish_P uses RAM strnlen
+// on flash and writes each payload byte separately to the network.
+template<size_t Capacity, size_t N>
+static void publishConstant(const char *topic, char (&buf)[Capacity], const char (&payload)[N]) {
+    static_assert(N <= Capacity, "MQTT constant too long");
+    memcpy_P(buf, payload, N);
+    mqttClient.publish(topic, buf, true);
+}
+
 void onMQTTConnect(){
   char topic[64] = "";
   char buf[128] = "";
 
   // High level homie topics publishing
-  //strncpy_P(topic, outprefix, sizeof(topic));
-  setTopic(topic,sizeof(topic),T_DEV);
-  strncat_P(topic, state_P, sizeof(topic)-1);
-  strncpy_P(buf, ready_P, sizeof(buf)-1);
-  mqttClient.publish(topic,buf,true);
-
-  //strncpy_P(topic, outprefix, sizeof(topic));
-  setTopic(topic,sizeof(topic),T_DEV);
-  strncat_P(topic, name_P, sizeof(topic)-1);
-  strncpy_P(buf, nameval_P, sizeof(buf)-1);
-  strncat_P(buf,(verval_P),sizeof(buf)-1);
-  mqttClient.publish(topic,buf,true);
+  if (deviceTopic(topic, state_P)) publishConstant(topic, buf, ready_P);
+  buf[0] = 0;
+  if (deviceTopic(topic, name_P) && appendTopic(buf, sizeof(buf), nameval_P, true) &&
+      appendTopic(buf, sizeof(buf), verval_P, true)) mqttClient.publish(topic, buf, true);
   // Publish in OPERATION, outside callbacks and after the retained phase.
   infoPending = true;
 
-  //strncpy_P(topic, outprefix, sizeof(topic));
-  setTopic(topic,sizeof(topic),T_DEV);
-  strncat_P(topic, stats_P, sizeof(topic)-1);
-  strncpy_P(buf, statsval_P, sizeof(buf)-1);
-  mqttClient.publish(topic,buf,true);
+  if (deviceTopic(topic, stats_P)) publishConstant(topic, buf, statsval_P);
 
 #ifdef CRYPT
     RNG.rand((uint8_t *) &cryptoSalt,sizeof(cryptoSalt));
-    setTopic(topic,sizeof(topic),T_DEV);
-    //strncat_P(topic, stats_P, sizeof(topic)-1);
-    //strncat(topic, "/", sizeof(topic));
-    strncat_P(topic, salt_P, sizeof(topic)-1);
     printUlongValueToStr(buf, cryptoSalt);
-    mqttClient.publish(topic,buf,true);
+    if (deviceTopic(topic, salt_P)) mqttClient.publish(topic, buf, true);
 #endif    
 
   #ifndef NO_HOMIE
 
-//  strncpy_P(topic, outprefix, sizeof(topic));
-  setTopic(topic,sizeof(topic),T_DEV);
-  strncat_P(topic, homie_P, sizeof(topic)-1);
-  strncpy_P(buf, homiever_P, sizeof(buf)-1);
-  mqttClient.publish(topic,buf,true);
+  if (deviceTopic(topic, homie_P)) publishConstant(topic, buf, homiever_P);
   configLocked++;
   if (items) {
     char datatype[32]="\0";
     char format [64]="\0";
       aJsonObject * item = items->child;
       
-      int nodesLen=0;
+      size_t nodesLen=0;
       while (items && item) {
-          if (item->type == aJson_Array && aJson.getArraySize(item)>0) {
-///              strncat(buf,item->name,sizeof(buf));
-///              strncat(buf,",",sizeof(buf));
+          if (item->name && item->type == aJson_Array && item->child) {
                  nodesLen+=strlen(item->name)+1;
                   switch (  aJson.getArrayItem(item, I_TYPE)->valueint) {
                       case CH_THERMO:
@@ -1091,55 +1075,32 @@ void onMQTTConnect(){
                       break;
                   } //switch
 
-                  setTopic(topic,sizeof(topic),T_DEV);
-                  strncat(topic,item->name,sizeof(topic)-1);
-                  strncat(topic,"/cmd/",sizeof(topic)-1);
-                  strncat_P(topic,datatype_P,sizeof(topic));
-                  mqttClient.publish_P(topic,enum_P,true);
-
-                  setTopic(topic,sizeof(topic),T_DEV);
-                  strncat(topic,item->name,sizeof(topic)-1);
-                  strncat(topic,"/cmd/",sizeof(topic)-1);
-                  strncat_P(topic,format_P,sizeof(topic));
-                  mqttClient.publish_P(topic,enumformat_P,true);
-
-                  setTopic(topic,sizeof(topic),T_DEV);
-                  strncat(topic,item->name,sizeof(topic)-1);
-                  strncat(topic,"/set/",sizeof(topic)-1);
-                  strncat_P(topic,datatype_P,sizeof(topic)-1);
-                  mqttClient.publish(topic,datatype,true);
-
-                  if (format[0])
-                  {
-                  setTopic(topic,sizeof(topic),T_DEV);
-                  strncat(topic,item->name,sizeof(topic)-1);
-                  strncat(topic,"/set/",sizeof(topic));
-                  strncat_P(topic,format_P,sizeof(topic)-1);
-                  mqttClient.publish(topic,format,true);
-                  }
+                  auto property = [&](const char *path, const char *key) {
+                      return setTopic(topic, sizeof(topic), T_DEV, item->name) &&
+                             appendTopic(topic, sizeof(topic), path) &&
+                             appendTopic(topic, sizeof(topic), key, true);
+                  };
+                  if (property("/cmd/", datatype_P)) publishConstant(topic, buf, enum_P);
+                  if (property("/cmd/", format_P)) publishConstant(topic, buf, enumformat_P);
+                  if (property("/set/", datatype_P)) mqttClient.publish(topic, datatype, true);
+                  if (format[0] && property("/set/", format_P)) mqttClient.publish(topic, format, true);
           }  //if
          yield(); 
          item = item->next; 
          }   //while
 
-          //strncpy_P(topic, outprefix, sizeof(topic));
-          setTopic(topic,sizeof(topic),T_DEV);
-          strncat_P(topic, nodes_P, sizeof(topic)-1);
-          //debugSerial<<topic<<"->> "<<nodesLen<<endl;
-          
-          mqttClient.beginPublish(topic,nodesLen-1,true);
-          item = items->child;
-          while (items && item)
-          {
-                if (item->type == aJson_Array && aJson.getArraySize(item)>0) 
-                {
-                    mqttClient.write((uint8_t*)item->name,strlen(item->name));
-                    if (item->next) mqttClient.write(',');
-                }
-         yield(); 
-         item = item->next; 
-         }   
-          mqttClient.endPublish(); 
+      if (deviceTopic(topic, nodes_P) && mqttClient.beginPublish(topic, nodesLen ? nodesLen-1 : 0, true)) {
+          bool comma = false;
+          for (item = items->child; item; item = item->next) {
+              if (item->name && item->type == aJson_Array && item->child) {
+                  if (comma) mqttClient.write(',');
+                  mqttClient.write((uint8_t*)item->name, strlen(item->name));
+                  comma = true;
+              }
+              yield();
+          }
+          mqttClient.endPublish();
+      }
   }
 configLocked--;
 #endif
@@ -1216,9 +1177,7 @@ void ip_ready_config_loaded_connecting_to_broker() {
     strncpy_P(willMessage,disconnected_P,sizeof(willMessage));
 
       //  strncpy_P(willTopic, outprefix, sizeof(willTopic));
-    setTopic(willTopic,sizeof(willTopic),T_DEV);
-
-    strncat_P(willTopic, state_P, sizeof(willTopic));
+    const bool haveWill = deviceTopic(willTopic, state_P);
 
 
     infoSerial<<F("\nMQTT: Attempting connection to ")<<servername<<F(":")<<port<<F(" user:")<<user<<F(" ...");
@@ -1228,7 +1187,7 @@ void ip_ready_config_loaded_connecting_to_broker() {
             password= NULL;
           }
         //    wdt_dis();  //potential unsafe for ethernetIdle(), but needed to avoid cyclic reboot if mosquitto out of order
-    if (mqttClient.connect(deviceName, user, password,willTopic,MQTTQOS1,true,willMessage))
+    if (mqttClient.connect(deviceName, user, password, haveWill ? willTopic : nullptr, MQTTQOS1,true,willMessage))
           {
             mqttErrorRate = 0;
             infoSerial<<F("connected as ")<<deviceName <<endl;
@@ -1236,21 +1195,18 @@ void ip_ready_config_loaded_connecting_to_broker() {
             // ... Temporary subscribe to status topic
             char buf[MQTT_TOPIC_LENGTH+1];
 
-            setTopic(buf,sizeof(buf),T_OUT);
-            strncat(buf, "+/+/#", sizeof(buf));      // Only on separated cmd/val topics
-            mqttClient.subscribe(buf);
+            if (setTopic(buf, sizeof(buf), T_OUT, "+/+/#")) mqttClient.subscribe(buf);
 
             //Subscribing for command topics
             //strncpy_P(buf, inprefix, sizeof(buf));
-            setTopic(buf,sizeof(buf),T_BCST);
-            strncat(buf, "#", sizeof(buf));
-            debugSerial.println(buf);
-            mqttClient.subscribe(buf);
-
-            setTopic(buf,sizeof(buf),T_DEV);
-            strncat(buf, "#", sizeof(buf));
-            debugSerial.println(buf);
-            mqttClient.subscribe(buf);
+            if (setTopic(buf, sizeof(buf), T_BCST, "#")) {
+                debugSerial.println(buf);
+                mqttClient.subscribe(buf);
+            }
+            if (setTopic(buf, sizeof(buf), T_DEV, "#")) {
+                debugSerial.println(buf);
+                mqttClient.subscribe(buf);
+            }
 
             //onMQTTConnect();
             // if (_once) {DMXput(); _once=0;}
@@ -1549,32 +1505,31 @@ setupSyslog();
 #ifdef _dmxin
     int itemsCount;
     dmxArr = aJson.getObjectItem(root, "dmxin");
-    if (dmxArr && (itemsCount = aJson.getArraySize(dmxArr))) {
+    if (dmxArr && dmxArr->type == aJson_Array && (itemsCount = aJson.getArraySize(dmxArr))) {
+        if (itemsCount > 32) itemsCount = 32;
         DMXinSetup(itemsCount * 4);
         infoSerial<<F("DMX in started. Channels:")<<itemsCount * 4<<endl;
     }
 #endif
 #ifdef _dmxout
-    int maxChannels;
-    short numParams;
     aJsonObject *dmxoutArr = aJson.getObjectItem(root, "dmx");
-    if (dmxoutArr &&  (numParams=aJson.getArraySize(dmxoutArr)) >=1 ) {
-        maxChannels = aJson.getArrayItem(dmxoutArr, numParams-1)->valueint;
+    const int numParams = dmxoutArr && dmxoutArr->type == aJson_Array ? aJson.getArraySize(dmxoutArr) : 0;
+    const long channels = numParams ? getIntFromJson(dmxoutArr, numParams-1, 0) : 0;
+    if (channels > 0) {
+        const uint16_t maxChannels = channels > 512 ? 512 : channels;
 
         #ifdef _artnet
           aJsonObject *artnetArr = aJson.getObjectItem(root, "artnet");
           if (artnetArr)
           {   
-             uint8_t artnetMinCh = 1;
-             uint8_t artnetMaxCh = maxChannels;  
-             short artnetNumParams;
-
-             if (artnetNumParams=aJson.getArraySize(artnetArr)>=2)
-             {
-                 artnetMinCh = aJson.getArrayItem(artnetArr, 0)->valueint;
-                 if (artnetMinCh<1) artnetMinCh = 1; 
-                 artnetMaxCh = aJson.getArrayItem(artnetArr, 1)->valueint;
-                 if (artnetMaxCh>maxChannels) artnetMaxCh=maxChannels;
+            uint16_t artnetMinCh = 1;
+            uint16_t artnetMaxCh = maxChannels;
+            if (aJson.getArraySize(artnetArr) >= 2)
+            {
+                long first = aJson.getArrayItem(artnetArr, 0)->valueint;
+                long last = aJson.getArrayItem(artnetArr, 1)->valueint;
+                artnetMinCh = constrain(first, 1, 513);
+                artnetMaxCh = constrain(last, 0, maxChannels);
              } 
              infoSerial<<F("Artnet start. Channels:")<<artnetMinCh<<F("-")<<artnetMaxCh<<endl;
              artnetSetup();
@@ -1822,66 +1777,32 @@ int cmdFunctionLoglevel(int arg_cnt, char **args)
     return 200;
 }
 
+static int configWriteError()
+{
+    errorSerial << F("Config write failed") << endl;
+    return 500;
+}
+
 #if not defined (NOIP)
 int cmdFunctionIp(int arg_cnt, char **args)
 {
+    if (arg_cnt < 1 || arg_cnt > 5) return 400;
     IPAddress ip0(0, 0, 0, 0);
     IPAddress ip;
-/*
-    #if defined(ARDUINO_ARCH_AVR) || defined(__SAM3X8E__) || defined(NRF5)
-    DNSClient dns;
-    #define _inet_aton(cp, addr)   dns._inet_aton(cp, addr)
-    #else
-    #define _inet_aton(cp, addr)   _inet_aton(cp, addr)
-    #endif
-*/
-
-  //  switch (arg_cnt) {
-    //    case 5:
-            if (arg_cnt>4 && _inet_aton(args[4], ip)) sysConf.setMask(ip);
-            else sysConf.setMask(ip0);
-    //    case 4:
-            if (arg_cnt>3 && _inet_aton(args[3], ip)) sysConf.setGW(ip);
-            else sysConf.setGW(ip0);
-    //    case 3:
-            if (arg_cnt>2 && _inet_aton(args[2], ip)) sysConf.setDNS(ip);
-            else sysConf.setDNS(ip0);
-    //    case 2:
-            if (arg_cnt>1 && _inet_aton(args[1], ip)) sysConf.setIP(ip);
-            else sysConf.setIP(ip0);
-    //        break;
-
-    //    case 1: //dynamic IP
-       if (arg_cnt==1)
-       {
-        sysConf.setIP(ip0);
-        infoSerial<<F("Set dynamic IP\n");
-      }
-/*
-            IPAddress current_ip = Ethernet.localIP();
-            IPAddress current_mask = Ethernet.subnetMask();
-            IPAddress current_gw = Ethernet.gatewayIP();
-            IPAddress current_dns = Ethernet.dnsServerIP();
-            saveFlash(OFFSET_IP, current_ip);
-            saveFlash(OFFSET_MASK, current_mask);
-            saveFlash(OFFSET_GW, current_gw);
-            saveFlash(OFFSET_DNS, current_dns);
-            debugSerial<<F("Saved current config(ip,dns,gw,subnet):");
-            printIPAddress(current_ip);
-            printIPAddress(current_dns);
-            printIPAddress(current_gw);
-            printIPAddress(current_mask); */
-    //}
+    if (!sysConf.setMask(arg_cnt>4 && _inet_aton(args[4], ip) ? ip : ip0) ||
+        !sysConf.setGW(arg_cnt>3 && _inet_aton(args[3], ip) ? ip : ip0) ||
+        !sysConf.setDNS(arg_cnt>2 && _inet_aton(args[2], ip) ? ip : ip0) ||
+        !sysConf.setIP(arg_cnt>1 && _inet_aton(args[1], ip) ? ip : ip0) ||
+        !sysConf.setDHCPfallback(false)) return configWriteError();
+    if (arg_cnt == 1) infoSerial<<F("Set dynamic IP\n");
     infoSerial<<F("Saved\n");
-    sysConf.setDHCPfallback(false);
     return 200;
 }
 
 int cmdFunctionOTAPwd(int arg_cnt, char **args)
-{ //char empty[]="";
-    if (arg_cnt)
-         sysConf.setOTApwd(args[1]);
-    else sysConf.setOTApwd();
+{
+    if (arg_cnt < 1 || arg_cnt > 2 || (arg_cnt == 2 && (!args || !args[1]))) return 400;
+    if (!sysConf.setOTApwd(arg_cnt == 2 ? args[1] : nullptr)) return configWriteError();
     infoSerial<<F("OTA Password updated\n");
     return 200;
 }
@@ -1963,13 +1884,17 @@ int cmdFunctionGet(int count, char **) {
 #endif //NOIP
 
 int cmdFunctionSetMac(int arg_cnt, char **args) {
-    char dummy;
-    uint8_t mac[6];
-    if (sscanf(args[1], "%x:%x:%x:%x:%x:%x%c", &mac[0], &mac[1], &mac[2], &mac[3], &mac[4], &mac[5], &dummy) < 6) {
-        errorSerial<<F("could not parse: ")<<args[1];
-        return 400;
+    if (arg_cnt != 2 || !args || !args[1]) return 400;
+    macAddress mac;
+    const char *p = args[1];
+    bool err = false;
+    for (unsigned i = 0; i < sizeof(mac); ++i) {
+        mac[i] = HEX2DEC(*p++, &err);
+        if (err) return 400;
+        if (*p && *p != ':') mac[i] = (mac[i] << 4) | HEX2DEC(*p++, &err);
+        if (err || *p++ != (i == sizeof(mac)-1 ? '\0' : ':')) return 400;
     }
-    sysConf.setMAC(mac);
+    if (!sysConf.setMAC(mac)) return configWriteError();
     infoPending = true;
     printMACAddress();
     
@@ -1995,10 +1920,9 @@ int cmdFunctionClearEEPROM(int arg_cnt, char **args){
 }
 
 int cmdFunctionPwd(int arg_cnt, char **args)
-{ //char empty[]="";
-    if (arg_cnt)
-         sysConf.setMQTTpwd(args[1]);
-    else sysConf.setMQTTpwd();
+{
+    if (arg_cnt < 1 || arg_cnt > 2 || (arg_cnt == 2 && (!args || !args[1]))) return 400;
+    if (!sysConf.setMQTTpwd(arg_cnt == 2 ? args[1] : nullptr)) return configWriteError();
     infoSerial<<F("MQTT Password updated\n");
     return 200;
 }
@@ -2694,24 +2618,12 @@ void publishStat(){
   #if not defined (NOIP)
   if (mqttClient.connected()  &&  !ethernetIdleCount) 
   {
-    setTopic(topic,sizeof(topic),T_DEV);
-    strncat_P(topic, stats_P, sizeof(topic)-1);
-    strncat(topic, "/", sizeof(topic));
-    strncat_P(topic, freeheap_P, sizeof(topic)-1);
     printUlongValueToStr(intbuf, fr);
-    mqttClient.publish(topic,intbuf,true);
+    if (deviceTopic(topic, stats_P, freeheap_P)) mqttClient.publish(topic, intbuf, true);
 
-    setTopic(topic,sizeof(topic),T_DEV);
-    strncat_P(topic, stats_P, sizeof(topic)-1);
-    strncat(topic, "/", sizeof(topic));
-    strncat_P(topic, uptime_P, sizeof(topic)-1);
     printUlongValueToStr(intbuf, ut);
-    mqttClient.publish(topic,intbuf,true);
-
-    setTopic(topic,sizeof(topic),T_DEV);
-    strncat_P(topic, state_P, sizeof(topic)-1);
-    strncpy_P(intbuf, ready_P, sizeof(intbuf)-1);
-    mqttClient.publish(topic,intbuf,true);
+    if (deviceTopic(topic, stats_P, uptime_P)) mqttClient.publish(topic, intbuf, true);
+    if (deviceTopic(topic, state_P)) publishConstant(topic, intbuf, ready_P);
   }
 #endif //NOIP
 
@@ -2720,12 +2632,8 @@ void publishStat(){
     #if not defined (NOIP)
     if (mqttClient.connected()  &&  !ethernetIdleCount) 
    {
-    setTopic(topic,sizeof(topic),T_DEV);
-    //strncat_P(topic, stats_P, sizeof(topic)-1);
-    //strncat(topic, "/", sizeof(topic));
-    strncat_P(topic, salt_P, sizeof(topic)-1);
     printUlongValueToStr(intbuf, cryptoSalt);
-    mqttClient.publish(topic,intbuf,true);
+    if (deviceTopic(topic, salt_P)) mqttClient.publish(topic, intbuf, true);
    }
     #endif
 
@@ -3135,15 +3043,13 @@ bool secExpired = isTimeOver(timerPollingCheck,millis(),INTERVAL_SLOW_POLLING);
 if (secExpired) timerPollingCheck = millis();
 
 configLocked++;
-    aJsonObject * item = items->child;
-    while (items && item)
+    for (aJsonObject *item = items->child; item; item = item->next)
         if (item->type == aJson_Array && aJson.getArraySize(item)>1) {
             Item it(item);
             if (it.isValid()) {
                it.Poll((secExpired)?POLLING_1S:POLLING_FAST);
             } //isValid
             yield();
-            item = item->next;
         }  //if
 configLocked--;
 // SLOW POLLING
@@ -3219,7 +3125,9 @@ publishStat();
     //bool thermostatCheckPrinted = false;
     configLocked++;
     for (aJsonObject *thermoItem = items->child; thermoItem; thermoItem = thermoItem->next) {
-        if ((thermoItem->type == aJson_Array) && (aJson.getArrayItem(thermoItem, I_TYPE)->valueint == CH_THERMO)) 
+        if (thermoItem->type != aJson_Array) continue;
+        aJsonObject *type = aJson.getArrayItem(thermoItem, I_TYPE);
+        if (type && type->valueint == CH_THERMO)
         {        
                 Item thermostat(thermoItem); //Init Item
                 if (!thermostat.isValid()) continue;

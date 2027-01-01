@@ -40,10 +40,8 @@ extern char *deviceName;
 static void publishCanEvent(const char *event) {
     if (!deviceName || !configLoaded || ethernetIdleCount || !mqttClient.connected()) return;
     char topic[MQTT_TOPIC_LENGTH + 1];
-    setTopic(topic, sizeof(topic), T_DEV);
-    size_t prefix = strlen(topic);
-    if (!prefix || prefix + sizeof(canEvents_P) > sizeof(topic)) return;
-    strcpy_P(topic + prefix, canEvents_P);
+    if (!setTopic(topic, sizeof(topic), T_DEV) ||
+        !appendTopic(topic, sizeof(topic), canEvents_P, true)) return;
     mqttClient.publish(topic, event, false);
 }
 
@@ -1007,7 +1005,8 @@ bool canDriver::subscribeTopics(char * root, size_t buflen)
  if (!root) return false;   
  if (!canRemoteConfigObj || canRemoteConfigObj->type != aJson_Object) return false;
 
- int rootLen = strlen(root);     
+ const size_t rootLen = strnlen(root, buflen);
+ if (rootLen >= buflen) return false;
 
 aJsonObject * remoteConfObj=canRemoteConfigObj->child; 
 while (remoteConfObj)
@@ -1018,12 +1017,14 @@ while (remoteConfObj)
         aJsonObject * addrObj = aJson.getObjectItem(remoteCanObj, "name");
         if (addrObj && (addrObj->type == aJson_String) && addrObj->valuestring)
                 {
-                    strncpy(root+rootLen, addrObj->valuestring, buflen-rootLen-1);
-                    strncat(root+rootLen, "/", buflen-rootLen-1);
-                    strncat(root+rootLen, "#", buflen-rootLen-1);
-                    debugSerial.print("CAN: subscribe ");
-                    debugSerial.println(root);
-                    mqttClient.subscribe(root);                
+                    char *tail = root + rootLen;
+                    *tail = 0;
+                    if (appendTopic(tail, buflen-rootLen, addrObj->valuestring) &&
+                        appendTopic(tail, buflen-rootLen, "/#")) {
+                        debugSerial.print("CAN: subscribe ");
+                        debugSerial.println(root);
+                        mqttClient.subscribe(root);
+                    }
                 }   
         }
         remoteConfObj=remoteConfObj->next;

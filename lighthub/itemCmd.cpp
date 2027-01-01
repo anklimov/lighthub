@@ -696,7 +696,7 @@ itemCmd itemCmd::assignFrom(itemCmd from, short chanType)
                                 int rgbvLevel = 0;
 
                                 if (rgbSaturation < 128) { // Using white
-                                                param.w=map((127 - rgbSaturation) * rgbValue *hotPercent, 0, 127*255*100, 0, 255);
+                                                param.w=map((127L - rgbSaturation) * rgbValue *hotPercent, 0, 127L*255*100, 0, 255);
                                                 rgbvLevel = map (rgbSaturation+coldPercent,0,127+100,0,255*2);
                                                 rgbValue = map(rgbValue, 0, 255, 0, rgbvLevel);
                                                 rgbSaturation = map(rgbSaturation, 0, 127, 0, 255);
@@ -1534,18 +1534,20 @@ if (valMapping && valMapping->type == aJson_Array && aJson.getArraySize(valMappi
 char * itemCmd::toString(char * Buffer, int bufLen, int sendFlags, bool scale100 )
      {
 
-       if (!Buffer || !bufLen) return NULL;
+       if (!Buffer || bufLen <= 0) return NULL;
        *Buffer=0;
        char * argPtr=Buffer;
        if (isCommand() && (sendFlags & FLAG_COMMAND) && cmd.cmdCode<commandsNum)
                         {
-                          int len;
-                          strncpy_P(Buffer, commands_P[cmd.cmdCode], bufLen);
-                          if (isValue() && (sendFlags & FLAG_PARAMETERS)) strncat(Buffer, " ", bufLen);
-                          len=strlen(Buffer);
-                          argPtr+=len;
-                          bufLen-=len;
-                          bufLen--;
+                          strncpy_P(Buffer, commands_P[cmd.cmdCode], bufLen-1);
+                          Buffer[bufLen-1] = 0;
+                          int len = strlen(Buffer);
+                          if (isValue() && (sendFlags & FLAG_PARAMETERS) && len < bufLen-1) {
+                              Buffer[len++] = ' ';
+                              Buffer[len] = 0;
+                          }
+                          argPtr += len;
+                          bufLen -= len;
                         }
        if (isValue() && (sendFlags & FLAG_PARAMETERS))
        {
@@ -1557,27 +1559,28 @@ char * itemCmd::toString(char * Buffer, int bufLen, int sendFlags, bool scale100
        { short colorTemp;
 
          case ST_PERCENTS255:
-            snprintf(argPtr, bufLen, "%u", (scale100)?map (param.v,0,255,0,100):param.v);
+            snprintf(argPtr, bufLen, "%u", unsigned(scale100 ? map(param.v,0,255,0,100) : param.v));
         break;
          case ST_UINT32:
-            snprintf(argPtr, bufLen, "%lu", param.asUint32);
+            snprintf(argPtr, bufLen, "%lu", static_cast<unsigned long>(param.asUint32));
          break;
          case ST_INT32:
-            snprintf(argPtr, bufLen, "%ld", param.asInt32);
+            snprintf(argPtr, bufLen, "%ld", long(param.asInt32));
          break;
-         case ST_TENS:
-         if (param.asInt32<0)
-            snprintf(argPtr, bufLen, "-%ld.%0"QUOTE(TENS_FRACT_LEN)"d", abs(param.asInt32)/TENS_BASE, abs(param.asInt32 % TENS_BASE));
-         else 
-            snprintf(argPtr, bufLen, "%ld.%0"QUOTE(TENS_FRACT_LEN)"d", param.asInt32/TENS_BASE, abs(param.asInt32 % TENS_BASE));   
+         case ST_TENS: {
+            const uint32_t magnitude = param.asInt32 < 0 ? 0u - uint32_t(param.asInt32) : uint32_t(param.asInt32);
+            const char *fmt = "-%lu.%0" QUOTE(TENS_FRACT_LEN) "u";
+            snprintf(argPtr, bufLen, fmt + (param.asInt32 >= 0),
+                     static_cast<unsigned long>(magnitude / TENS_BASE), unsigned(magnitude % TENS_BASE));
+         }
          break;
          case ST_HSV255:
          colorTemp=getColorTemp();
 
          if (colorTemp<0 || scale100) 
-              snprintf(argPtr, bufLen, "%d,%d,%d", param.h, param.s, (scale100)?map (param.v,0,255,0,100):param.v);
+              snprintf(argPtr, bufLen, "%d,%d,%d", param.h, param.s, int(scale100 ? map(param.v,0,255,0,100) : param.v));
             else   
-              snprintf(argPtr, bufLen, "%d,%d,%d,%d", param.h, param.s, (scale100)?map (param.v,0,255,0,100):param.v, colorTemp);    
+              snprintf(argPtr, bufLen, "%d,%d,%d,%d", param.h, param.s, int(param.v), colorTemp);
 
          break;
          case ST_HS:
@@ -1609,7 +1612,8 @@ char * itemCmd::toString(char * Buffer, int bufLen, int sendFlags, bool scale100
          break;
 
          case ST_STRING:
-         strncpy(argPtr, param.asString,bufLen);
+         if (param.asString) strncpy(argPtr, param.asString, bufLen-1);
+         argPtr[bufLen-1] = 0;
 
          break;
          default:

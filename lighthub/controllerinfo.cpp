@@ -444,7 +444,7 @@ void writeControllerInfo(Print &client) {
 
 bool publishControllerInfo(PubSubClient &mqtt) {
     char topic[MQTT_TOPIC_LENGTH + 1];
-    setTopic(topic, sizeof(topic), T_DEV);
+    if (!setTopic(topic, sizeof(topic), T_DEV)) return false;
     const size_t prefix = strlen(topic);
     if (!prefix || prefix + sizeof(info_P) > sizeof(topic)) return false;
     char ip[16];

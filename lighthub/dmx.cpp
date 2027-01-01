@@ -36,7 +36,7 @@ DMXESPSerial dmxout;
 #endif
 #endif
 
-uint8_t * DMXin = NULL;
+volatile uint8_t *DMXin = nullptr;
 
 #ifdef DMX_SMOOTH
 volatile uint8_t * DMXinterimBuf = NULL;
@@ -45,6 +45,7 @@ volatile uint32_t checkTimestamp=0L;
 #endif
 
 #if defined(_dmxin)
+extern volatile bool configLoaded;
 volatile uint32_t D_State=0;
 volatile unsigned long D_checkT=0;
 uint8_t DMXINChannels=0;
@@ -122,7 +123,7 @@ int itemCtrl2(char* name,int r,int g, int b, int w)
   if (!items) return 0;
   aJsonObject *itemArr= aJson.getObjectItem(items, name);
 
-       if (itemArr && (itemArr->type==aJson_Array))
+       if (itemArr && itemArr->type == aJson_Array && itemArr->child && itemArr->child->next)
        {
         short itemtype = aJson.getArrayItem(itemArr,0)->valueint;
         short itemaddr = aJson.getArrayItem(itemArr,1)->valueint;
@@ -168,7 +169,7 @@ void DMXImmediateUpdate(short tch,short r, short g, short b, short w) {
         {
         aJsonObject *DMXch =   aJson.getArrayItem(dmxArr,tch);
         char* itemname = NULL;
-        if (DMXch->type == aJson_String) itemname=DMXch->valuestring;
+        if (DMXch && DMXch->type == aJson_String) itemname=DMXch->valuestring;
         if (itemname) itemCtrl2(itemname,r,g,b,w);
         }
 }
@@ -181,7 +182,7 @@ void DMXSemiImmediateUpdate(short tch,short r, short g, short b, short w)
         {
         aJsonObject *DMXch =   aJson.getArrayItem(dmxArr,tch);
         char* itemname = NULL;
-        if (DMXch->type == aJson_String) itemname=DMXch->valuestring;
+        if (DMXch && DMXch->type == aJson_String) itemname=DMXch->valuestring;
          if (itemname)
           {
             Item it(itemname);
@@ -205,16 +206,15 @@ void DMXSemiImmediateUpdate(short tch,short r, short g, short b, short w)
 
 void DMXput(void)
 {
-if (!DMXin) return;  
-for (short tch=0; tch<=3 ; tch++)
+#ifdef _dmxin
+if (!DMXin) return;
+for (short tch=0; tch<4 && tch<DMXINChannels/4; tch++)
     {
     short base = tch*4;
     DMXImmediateUpdate(tch,DMXin[base],DMXin[base+1],DMXin[base+2],DMXin[base+3]);
     }
-    
+#endif
 };
-
-extern volatile uint8_t timerHandlerBusy;
 
 #if defined(_dmxin)
 volatile int DMXinDoublecheck=0;
@@ -224,7 +224,7 @@ volatile int DMXinDoublecheck=0;
 void DMXUpdate(void)
 {
 #if defined(_dmxin)
-if(!DMXin) return;
+if (!DMXin || !configLoaded) return;
 #if defined(__SAM3X8E__)
 if (dmxin.getRxLength()<DMXINChannels) return;
 #endif
@@ -239,7 +239,7 @@ for (short tch=0; tch<RGBWChannels ; tch++)
     for (short trh=0; trh<4 ; trh++)
     if ((t=dmxin.read(base+trh+1)) != DMXin[base+trh])
       {
-        D_State |= (1<<tch);
+        D_State |= 1UL << tch;
         updated=1;
         DMXin[base+trh]=t;
       }
@@ -257,24 +257,38 @@ void DMXCheck(void)
 {
 DMXOUT_propagate();
 #if defined(_dmxin)
-if ( (!D_checkT) || (!isTimeOver(D_checkT,millis(),D_CHECKT))) return;
-D_checkT=0;
-uint8_t RGBWChannels=DMXINChannels >> 2;
-for (short rgbwChan=0; rgbwChan < RGBWChannels; rgbwChan++)
-    {
-    short base = rgbwChan*4;
-    short bitMask = 1 << rgbwChan;
-       if (D_State & bitMask)
-       {
-       D_State &= ~bitMask;
-       DMXSemiImmediateUpdate(rgbwChan,DMXin[base],DMXin[base+1],DMXin[base+2],DMXin[base+3]);
-       break;
-       }
-    }   
+if (!configLoaded || !DMXin) return;
+// Claim one pending group atomically. Never run Item callbacks with IRQs off.
+#if defined(ARDUINO_ARCH_AVR)
+const uint8_t saved = SREG;
+#else
+const uint32_t saved = __get_PRIMASK();
+#endif
+noInterrupts();
+const uint32_t pending = D_State;
+const bool ready = pending && D_checkT && isTimeOver(D_checkT, millis(), D_CHECKT);
+uint8_t rgbwChan, r, g, b, w;
+if (ready) {
+    rgbwChan = __builtin_ctzl(pending);
+    const uint8_t base = rgbwChan * 4;
+    r = DMXin[base];
+    g = DMXin[base+1];
+    b = DMXin[base+2];
+    w = DMXin[base+3];
+    D_State = pending & (pending - 1); // clear the lowest pending bit only
+    if (!D_State) D_checkT = 0;
+}
+#if defined(ARDUINO_ARCH_AVR)
+SREG = saved;
+#else
+__set_PRIMASK(saved);
+#endif
+if (!ready) return;
+DMXSemiImmediateUpdate(rgbwChan, r, g, b, w);
 
 #ifdef _dmxout
 debugSerial.print(F("DMXIN:"));
-for (int i=1; i<17; i++) {debugSerial.print(dmxin.read(i));debugSerial.print(";");}
+for (int i=1; i<17 && i<=DMXINChannels; i++) {debugSerial.print(dmxin.read(i));debugSerial.print(";");}
 debugSerial.println();
 #endif
 
@@ -285,6 +299,7 @@ debugSerial.println();
 void onDmxFrame(uint16_t universe, uint16_t length, uint8_t sequence, uint8_t* data, IPAddress remoteIP)
 {
 #if defined  (_dmxout) && defined (_artnet)
+  if (!data) return;
   for (unsigned int i = artnetMinCh-1 ; i < length && i<artnetMaxCh ; i++)
   {
     DmxWrite(i+1,data[i]);
@@ -294,19 +309,28 @@ void onDmxFrame(uint16_t universe, uint16_t length, uint8_t sequence, uint8_t* d
 
 void DMXinSetup(int channels)
 {
-   if (DMXin) return;/// ToDo: re-init
- // //Use digital pin 3 for DMX output. Must be a PWM channel.
- // DmxSimple.usePin(pin);
-  //DmxSimple.maxChannel(channels);
-
 #if defined(_dmxin)
+   // Setup runs before configLoaded enables the ISR for the new mapping.
+   D_State = D_checkT = 0;
+   if (DMXin) return; // the receiver owns its original channel count
    if (channels>(32*4)) channels = 32*4;
-   DMXin = new uint8_t [channels];
+   if (channels <= 0) return;
+   DMXin = new uint8_t[channels]();
+   if (!DMXin) {
+       errorSerial << F("DMX IN: out of memory") << endl;
+       return;
+   }
    DMXINChannels=channels;
  //  debugSerial<<F("DMXIN: init chans:")<<channels<<endl;
 #if defined(ARDUINO_ARCH_AVR)
    DMXSerial.init(DMXReceiver,0,channels);
-    if (DMXSerial.getBuffer()) {debugSerial.print(F("Init in ch:"));debugSerial.println(channels);} else debugSerial.println(F("DMXin Buffer alloc err"));
+   if (!DMXSerial.getBuffer()) {
+       delete[] DMXin;
+       DMXin = nullptr;
+       DMXINChannels = 0;
+       errorSerial << F("DMX RX: no buffer") << endl;
+       return;
+   }
    //DMXSerial.maxChannel(channels);
    DMXSerial.attachOnUpdate(&DMXUpdate);
 #endif
@@ -353,10 +377,14 @@ for (int i=1;i<=channels;i++) DmxWrite(i,0);
 #endif
 debugSerial<<F("DMXOut. Free:")<<freeRam()<<endl;
 #ifdef DMX_SMOOTH
-if (DMXinterimBuf) delete DMXinterimBuf;
-DMXinterimBuf = new uint8_t [channels+1];
-DMXOUT_Channels=channels;
-for (int i=1;i<=channels;i++) DMXinterimBuf[i]=0;
+DMXOUT_Channels = 0;
+delete[] DMXinterimBuf;
+DMXinterimBuf = channels > 0 ? new uint8_t[channels]() : nullptr;
+if (!DMXinterimBuf) {
+    errorSerial << F("DMX OUT: no buffer") << endl;
+    return;
+}
+DMXOUT_Channels = channels;
 debugSerial<<F("DMXInterim. Free:")<<freeRam()<<endl;
 #endif
 }
@@ -405,14 +433,18 @@ void artnetSetup()
  if (!artnet)  
           {
           artnet = new Artnet;
+          if (!artnet) {
+              errorSerial << F("Art-Net: out of memory") << endl;
+              return;
+          }
           artnet->begin();
          // this will be called for each packet received
-         if (artnet) artnet->setArtDmxCallback(onDmxFrame);
+         artnet->setArtDmxCallback(onDmxFrame);
           }
 #endif
 }
 
-void artnetSetChans(uint8_t minCh, uint8_t maxCh)
+void artnetSetChans(uint16_t minCh, uint16_t maxCh)
 {
 #ifdef _artnet
 artnetMinCh=minCh;

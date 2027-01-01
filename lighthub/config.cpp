@@ -50,16 +50,23 @@ bool             systemConfig::isValidSysConf()
    return isMacValid;
  }
  
-  bool             systemConfig::setMAC(macAddress& _mac)
- {
-   if (!stream || !isValidSysConf()) return false;    
-   openStream('r'); //was 'a'
-   stream->seek(offsetof(systemConfigData,mac));
-   stream->write ((const uint8_t *)&_mac,sizeof(_mac));
-   memcpy(mac, _mac, sizeof(mac));
-   stream->close();
-  return true;
- }
+bool systemConfig::writeField(unsigned offset, const void *value, size_t length)
+{
+    if (!isValidSysConf() || !openStream('r')) return false;
+    stream->clearWriteError();
+    stream->seek(offset);
+    const bool ok = stream->position() == offset &&
+        stream->write(static_cast<const uint8_t *>(value), length) == length;
+    stream->close(); // Paged flash commits here, not in write().
+    return ok && !stream->getWriteError();
+}
+
+bool systemConfig::setMAC(macAddress& _mac)
+{
+    if (!writeField(offsetof(systemConfigData, mac), _mac, sizeof(mac))) return false;
+    memcpy(mac, _mac, sizeof(mac));
+    return true;
+}
 
   char *             systemConfig::getMQTTpwd(char * buffer, uint16_t bufLen)
  {
@@ -79,13 +86,10 @@ bool             systemConfig::isValidSysConf()
  
  bool             systemConfig::setMQTTpwd(char * pwd)
  {
-    if (!stream || !isValidSysConf() || (strlen(pwd)>=sizeof(systemConfigData::MQTTpwd))) return false;
-    openStream('r'); 
-    stream->seek(offsetof(systemConfigData,MQTTpwd));   
-    stream->print(pwd); 
-    int bytes = stream->write((uint8_t)'\0');
-    stream->close();  
-    return bytes;
+    const char *value = pwd ? pwd : "";
+    size_t n = strlen(value);
+    return n < sizeof(systemConfigData::MQTTpwd) &&
+           writeField(offsetof(systemConfigData, MQTTpwd), value, n + 1);
  }
 
 
@@ -106,13 +110,10 @@ bool             systemConfig::isValidSysConf()
  
  bool             systemConfig::setOTApwd(char * pwd)
  {
-     if (!stream || !isValidSysConf() || (strlen(pwd)>=sizeof(systemConfigData::OTApwd))) return false; 
-    openStream('r'); 
-    stream->seek(offsetof(systemConfigData,OTApwd));   
-    stream->print(pwd);   
-    int bytes = stream->write((uint8_t)'\0');
-    stream->close();  
-    return bytes;
+    const char *value = pwd ? pwd : "";
+    size_t n = strlen(value);
+    return n < sizeof(systemConfigData::OTApwd) &&
+           writeField(offsetof(systemConfigData, OTApwd), value, n + 1);
  }
  
 
@@ -213,43 +214,23 @@ bool systemConfig::readNetwork(uint8_t (&addresses)[16])
 
  bool             systemConfig::setIP(IPAddress& ip)
  {  uint32_t addr=ip;
-  if (!stream || !isValidSysConf()) return false; 
-    openStream('r');
-    stream->seek(offsetof(systemConfigData,ip));
-    int bytes = stream->write((uint8_t *) &addr, 4);
-    stream->close();  
-    return bytes;      
+    return writeField(offsetof(systemConfigData, ip), &addr, sizeof(addr));
  }
  
  bool             systemConfig::setMask(IPAddress& mask)
  {  uint32_t addr = mask;
-  if (!stream || !isValidSysConf()) return false; 
-    openStream('r');
-    stream->seek(offsetof(systemConfigData,mask));   
-    int bytes = stream->write((uint8_t *) &addr, 4);
-    stream->close();  
-    return bytes;    
+    return writeField(offsetof(systemConfigData, mask), &addr, sizeof(addr));
  }
  
  bool             systemConfig::setDNS(IPAddress& dns)
  {  uint32_t addr = dns;
-  if (!stream || !isValidSysConf()) return false; 
-    openStream('r');
-    stream->seek(offsetof(systemConfigData,dns));   
-    int bytes = stream->write((uint8_t *) &addr, 4);
-    stream->close();  
-    return bytes;   
+    return writeField(offsetof(systemConfigData, dns), &addr, sizeof(addr));
 
  }
  
  bool             systemConfig::setGW(IPAddress& gw)
  { uint32_t addr = gw;
-  if (!stream || !isValidSysConf()) return false; 
-    openStream('r');
-    stream->seek(offsetof(systemConfigData,gw));   
-    int bytes = stream->write((uint8_t *) &addr, 4);
-    stream->close();  
-    return bytes;   
+    return writeField(offsetof(systemConfigData, gw), &addr, sizeof(addr));
  }
  
 
@@ -308,13 +289,7 @@ systemConfigFlags systemConfig::getConfigFlags()
 
 bool systemConfig::setConfigFlags(systemConfigFlags flags)
 {
-    if (!isValidSysConf() || !openStream('r')) return false;
-    stream->clearWriteError();
-    stream->seek(offsetof(systemConfigData,configFlags));   
-
-    int bytes = stream->write((uint8_t *) &flags, sizeof (flags));
-    stream->close();  
-    return bytes == sizeof(flags) && !stream->getWriteError();
+    return writeField(offsetof(systemConfigData, configFlags), &flags, sizeof(flags));
 }
 
  bool             systemConfig::getSaveSuccedConfig()

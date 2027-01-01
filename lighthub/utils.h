@@ -93,8 +93,10 @@ int _inet_aton(const char* aIPAddrString, IPAddress& aResult);
 char *_inet_ntoa_r(IPAddress addr, char *buf, int buflen);
 /** Print an IP address to the debug serial. */
 void printIPAddress(IPAddress ipAddress);
-/** Build the full MQTT topic prefix of the given type in `buf`. @return buf. */
-char* setTopic(char* buf, int8_t buflen, topicType tt, const char* suffix = NULL);
+/** MQTT builders return false on overflow. Never publish or subscribe to a partial topic. */
+bool appendTopic(char *buf, size_t capacity, const char *part, bool progmem = false);
+bool setTopic(char *buf, size_t capacity, topicType tt, const char *suffix = nullptr);
+bool setOutputTopic(char *buf, size_t capacity, const char *name);
 /** Convert an unsigned long to a string for MQTT publishing. */
 void printUlongValueToStr(char *valstr, unsigned long value);
 /** Scan the I2C bus and log the found devices. */

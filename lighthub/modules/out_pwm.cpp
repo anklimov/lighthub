@@ -8,31 +8,66 @@
 #include "main.h"
 #include "dmx.h"
 
+namespace {
+#if defined(ARDUINO_ARCH_ESP32) && ESP_ARDUINO_VERSION_MAJOR < 3
+// Core 2.x analogWrite never reclaims a channel when the pin is detached.
+// Track only active channels, not every possible GPIO. Zero means free.
+#ifdef SOC_LEDC_SUPPORT_HS_MODE
+uint8_t ledcPins[SOC_LEDC_CHANNEL_NUM * 2];
+#else
+uint8_t ledcPins[SOC_LEDC_CHANNEL_NUM];
+#endif
 
-#if defined(ARDUINO_ARCH_ESP32)
-void analogWrite(int pin, int val)
+bool writePwm(uint8_t pin, uint8_t duty)
 {
-  //TBD
+    int channel = -1;
+    for (unsigned i = 0; i < sizeof(ledcPins); ++i) {
+        if (ledcPins[i] == pin + 1) {
+            ledcWrite(i, duty);
+            return true;
+        }
+        if (!ledcPins[i]) channel = i;
+    }
+    if (channel < 0 || !ledcSetup(channel, 1000, 8)) {
+        errorSerial << F("PWM: no LEDC channel for pin ") << pin << endl;
+        return false;
+    }
+    ledcPins[channel] = pin + 1;
+    ledcAttachPin(pin, channel);
+    ledcWrite(channel, duty);
+    return true;
+}
+#else
+bool writePwm(short pin, uint8_t duty)
+{
+    analogWrite(pin, duty);
+    return true;
 }
 #endif
 
+bool validPwmPin(short pin)
+{
+#if defined(ARDUINO_ARCH_ESP32)
+    return pin >= 0 && pin < SOC_GPIO_PIN_COUNT && digitalPinCanOutput(pin);
+#elif defined(NUM_DIGITAL_PINS)
+    return unsigned(pin) < NUM_DIGITAL_PINS;
+#else
+    return pin >= 0;
+#endif
+}
+}
+
 int  out_pwm::Setup()
 {
+if (!item || !iaddr) return 0;
 abstractOut::Setup();    
 debugSerial<<F("PWM-Out #")<<iaddr<<F(" ")<<item->itemArr->name<<F(" init")<<endl;
-if (!item || iaddr) return 0;
-
-switch (getChanType())
-{
-  case CH_RGBW:
-   pinMode(getChannelAddr(3), OUTPUT);
-  case CH_RGB:
-   pinMode(getChannelAddr(0), OUTPUT);
-   pinMode(getChannelAddr(1), OUTPUT);
-   pinMode(getChannelAddr(2), OUTPUT);
-   break;
-  default:
-   pinMode(iaddr, OUTPUT);
+const short pins = numArgs == 3 || numArgs == 4 ? numArgs : 1;
+for (short i = 0; i < pins; ++i)
+    if (!validPwmPin(getChannelAddr(i))) return 0;
+for (short i = 0; i < pins; ++i) {
+    const short pin = getChannelAddr(i);
+    if (!isProtectedPin(pin)) pinMode(pin, OUTPUT);
 }
  //timer 0 for pin 13 and 4
  //timer 1 for pin 12 and 11
@@ -60,19 +95,26 @@ return 1;
 
 int  out_pwm::Stop()
 {
+if (!item || !iaddr) return 0;
 debugSerial<<F("PWM-Out #")<<iaddr<<F(" ")<<item->itemArr->name<<F(" stop")<<endl;
-
-switch (getChanType())
-{
-  case CH_RGBW:
-   pinMode(getChannelAddr(3), INPUT);
-  case CH_RGB:
-   pinMode(getChannelAddr(0), INPUT);
-   pinMode(getChannelAddr(1), INPUT);
-   pinMode(getChannelAddr(2), INPUT);
-   break;
-  default:
-   pinMode(iaddr, INPUT);
+const short pins = numArgs == 3 || numArgs == 4 ? numArgs : 1;
+for (short i = 0; i < pins; ++i) {
+    const short pin = getChannelAddr(i);
+    if (!validPwmPin(pin)) continue;
+#if defined(ARDUINO_ARCH_ESP32)
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+    ledcDetach(pin);
+#else
+    for (uint8_t &owner : ledcPins) {
+        if (owner == pin + 1) {
+            ledcDetachPin(pin);
+            owner = 0;
+            break;
+        }
+    }
+#endif
+#endif
+    if (!isProtectedPin(pin)) pinMode(pin, INPUT);
 }
 setStatus(CST_UNKNOWN);
 return 1;
@@ -108,7 +150,7 @@ int out_pwm::getChanType()
 
 int out_pwm::PixelCtrl(itemCmd cmd, char* subItem, bool show, bool authorized)
 {
-if (!item || !iaddr || !show) return 0;
+if (!item || !iaddr || !show || Status() != CST_INITIALIZED) return 0;
 
 bool   inverse  = (item->getArg()<0);
 short  cType    = getChanType();
@@ -128,7 +170,8 @@ switch (cmd.getCmd()){
           { short k ;
             if (authorized || !isProtectedPin(iaddr))
                       {
-                      analogWrite(iaddr, k=cmd.getPercents255(inverse));
+                      k = cmd.getPercents255(inverse);
+                      if (k < 0 || !writePwm(iaddr, k)) return 0;
                       debugSerial<<F("Pin:")<<iaddr<<F("=")<<k<<endl;
                       }
                 else  errorSerial<<F("Pin:")<<iaddr<<F(" protected")<<endl;     
@@ -148,25 +191,12 @@ itemCmd st(storageType,CMD_VOID);
 
 st.assignFrom(cmd);
 
-switch (cType)
-{ short pin;
-  case CH_RGBW:
-  pin=getChannelAddr(3);
-  if (authorized || !isProtectedPin(pin)) analogWrite(pin, st.param.w);
-
-  case CH_RGB:
-
-  if (authorized || !isProtectedPin(iaddr)) analogWrite(iaddr, st.param.r);
-
-  pin=getChannelAddr(1);
-  if (authorized || !isProtectedPin(pin))  analogWrite(pin, st.param.g);
-
-  pin=getChannelAddr(2);
-  if (authorized || !isProtectedPin(pin))  analogWrite(pin, st.param.b);
-  break;
-  default: ;
-}
-
-return 1;
+auto output = [&](short pin, uint8_t value) {
+    return (!authorized && isProtectedPin(pin)) || writePwm(pin, value);
+};
+if (cType == CH_RGBW && !output(getChannelAddr(3), st.param.w)) return 0;
+if (cType != CH_RGB && cType != CH_RGBW) return 0;
+return output(iaddr, st.param.r) && output(getChannelAddr(1), st.param.g) &&
+       output(getChannelAddr(2), st.param.b);
 }
 #endif

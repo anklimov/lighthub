@@ -37,6 +37,7 @@ class systemConfig {
   * @return Stream open result.
   */
  int openStream(char mode = '\0'); 
+ bool writeField(unsigned offset, const void *value, size_t length);
 
  public:  
  /** @brief MAC address of the controller, kept in memory after load. */
