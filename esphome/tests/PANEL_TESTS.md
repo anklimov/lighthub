@@ -1,11 +1,11 @@
 # Приёмка локальной панели CAN-only
 
 **29.12.2026:** обе прошивки собраны (ESPHome 2026.12.2, ESP-IDF 6.1.1,
-LVGL 9.6.0, ESP32-S3-DevKitC-1). [Результаты сборок](../TEST_PLAN.md).
+LVGL 9.6.0, ESP32-S3-DevKitC-1). [Подключение и сборка](../docs/LOCAL_PANEL.md).
 Натурные испытания PT01–PT08 не выполнялись.
 
-Базовый стенд: [Waveshare 4.3B-BOX](../../lighthub-panel.yaml) или
-[SPI-панель](../../tests/panel-can.yaml), LightHub или LightSpot
+Базовый стенд: [Waveshare 4.3B-BOX](../lighthub-panel.yaml) или
+[SPI-панель](panel-can.yaml), LightHub или LightSpot
 с безопасной тестовой нагрузкой и местным выключателем. Для LightSpot
 обеспечить его обычный источник конфигурации. Записать версии прошивок,
 плату, GPIO, калибровку, адреса, журнал USB и трассу CAN с отметками времени.

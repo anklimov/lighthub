@@ -13,7 +13,7 @@ LightHub runs automation on the controller. [LightHub Studio](integrations/light
 | Connect an existing installation | [Import a read-only snapshot](integrations/lighthub_studio.en.md#connect-a-controller) and check the saved and running revisions |
 | Add a sensor to Home Assistant | [Publish a channel with MQTT Discovery](integrations/lighthub_studio.en.md#publish-a-channel-to-home-assistant) |
 | Add a LightSpot node | [Bind it to a CAN master](integrations/lighthub_studio.en.md#lightspot-and-can) or [install LightSpot Boot and its signed application](../compiled/lightspot-boot/README.en.md) |
-| Set up an ESPHome panel | [Export remote channel bindings](integrations/lighthub_studio.en.md#esphome) |
+| Connect ESPHome boards over CAN | [Try a button and LED without a master](../esphome/examples/README.en.md) or [export panel bindings from Studio](integrations/lighthub_studio.en.md#esphome) |
 
 ## How a project works
 
@@ -34,7 +34,7 @@ The detailed references below are in Russian. The [example directory](examples/R
 | MQTT | [Quick reference](core/mqtt_quick_reference.md) · [Topics and commands](core/mqtt_api_reference.md) · [Suffixes](core/suffixes_reference.md) · [Command signatures](core/command_signature.md) |
 | Controller access | [HTTP API v1](core/studio_api.md) · [Serial CLI](core/cli_interface.md) · [Web UI](core/web_ui.md) · [OTA](core/ota.md) |
 | Buses | [CAN and LightSpot](integrations/can_lightspot.md) · [CAN OTA](integrations/can_ota.md) · [Studio protocol](../protocol/can_studio_v1.md) · [Modbus and diagnostics](integrations/modbus_setup.md) · [1-Wire](integrations/1wire_sensors.md) |
-| Integrations | [Home Assistant](integrations/homeassistant.md) · [ESPHome](../esphome/README.md) · [openHAB](integrations/openhab.md) · [Remote access](integrations/work_remotely.md) |
+| Integrations | [Home Assistant](integrations/homeassistant.md) · [ESPHome (EN)](../esphome/README.en.md) · [openHAB](integrations/openhab.md) · [Remote access](integrations/work_remotely.md) |
 | Modules | [Multi-zone ventilation](modules/multivent_module_description.md) · [Irrigation](modules/Sprinkler_module.md) · [Irrigation dashboard](modules/Sprinkler_HomeAssistant.md) |
 | Hardware | [Platforms](hardware/hardware_platforms.md) · [Pin assignments](hardware/pins_io.md) · [MAC addresses](hardware/mac_address.md) |
 | Archive | [Wiki snapshot](reference/dokuwiki-2026-10-02/README.md) · [Illustrations](reference/images/) |

@@ -4,10 +4,10 @@ Target: **ESPHome 2026.12.2**. Wire contract: **LightHub protocol 1.1**
 (`lighthub_protocol.h`, also used by LightHub firmware through
 `protocol/lighthub_protocol.h`).
 
-[Home Assistant bench instructions (Russian)](../../README.md) ·
+[Use cases and sequence diagrams](../../README.en.md) · [Русский](../../README.md) ·
 [Device Builder YAML](../../lighthub-can.yaml) ·
 [Waveshare LVGL panel](../../lighthub-panel.yaml) ·
-[Concept 1.2](../../lighthub-esphome-requirements-v1.1/README.md)
+[Two ESPHome boards on CAN](../../examples/README.md)
 
 ## Implemented scope
 
@@ -40,7 +40,7 @@ reliability, session). It is a laboratory profile: the wire contract is not
 frozen and has not yet been interoperated with LightHub firmware. Config/OTA
 streaming, active address assignment, general LightHub item host,
 OTA/admin/raw actions and command-execution acknowledgement are not implemented.
-See [implementation plan](../../lighthub-esphome-requirements-v1.1/IMPLEMENTATION_BASELINE.md).
+See the [wire format](../../../protocol/README.md) and [radio profile](#radio-endpoint-and-single-dual-gateway).
 
 ## YAML
 
@@ -311,8 +311,10 @@ after a bus failure. Sensor and light item IDs must be unique on this node.
 ## Local items beyond RGB
 
 `local_items` maps an ESPHome entity to a root item owned by this
-`controller_id`; item IDs must be unique per node, and every item accepts
-targeted `itemQuery` suffix `0`/`cmd`/`set` when data is available:
+`controller_id`. Item IDs must be unique per node. Readable items accept
+targeted `itemQuery` for a stored state (`0`), command (`cmd`) or parameter
+(`set`) when available. Sensor samples are pushed on update; command-only
+automations publish explicitly. Neither supplies a stored query response.
 
 | Entity key | Published status | Accepted addressed command |
 |---|---|---|
@@ -395,7 +397,7 @@ lighthub:
   be the only gateway on that CAN segment.
 - Every peer uses unicast ESP-NOW with XXTEA, rolling code, HDLC and session,
   `espnow.auto_add_peer: false`, its own MAC and key; envelope is the 18-byte
-  candidate v1 (`lighthub_frame.h`), checked against `reference_codec.py`.
+  candidate v1 (`lighthub_frame.h`), checked against [reference_codec.py](../../tests/reference_codec.py).
 - Radio → CAN publishes a peer's own status only when `publish_to_can: true`
   and the frame has `hop=1`; CAN → radio forwards only configured
   `subscriptions` for status and `targets` for commands, with one residue-free
@@ -504,5 +506,5 @@ radio dual gateway and radio-only endpoint, ASan/UBSan), ESPHome 2026.12.2
 YAML validation and ESP-IDF 6.1.1 compiles PASS for all compile fixtures,
 ESP32-S3 player build PASS. The wireless bench has not been run on two
 physical boards yet and no interoperable LightHub radio peer exists yet; CAN
-hardware checks were limited to the ESP32-S3 master bench. See
-[test plan](../../lighthub-esphome-requirements-v1.1/TEST_PLAN.md).
+hardware checks were limited to the ESP32-S3 master bench. See the
+[panel checks](../../tests/PANEL_TESTS.md) and [synthetic vectors](../../tests/GOLDEN_VECTORS.md).

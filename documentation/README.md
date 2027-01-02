@@ -11,7 +11,8 @@
 * [Выбрать прошивку v5.1.0 для своей платы](../compiled/README.md) · [Как прошить](hardware/flashing.md)
 * [Проверить HTTP API v1, MQTT и ревизии Flash/RAM](core/studio_api.md)
 * [Подключить LightSpot к мастеру](integrations/lighthub_studio.md#lightspot-и-шина-can) · [Выбрать загрузчик и приложение](../compiled/README.md#lightspot-can-ota)
-* [Настроить узел ESPHome и выгрузить привязки для панели](../esphome/README.md#привязки-панели-из-studio)
+* [LightSpot: проект аппаратной линейки](hardware/lightspot_lineup.md) — назначение, монтаж, интерфейсы и поведение без CAN
+* [Соединить две ESP32 без мастера LightHub](../esphome/examples/README.md) · [Выгрузить привязки для панели ESPHome](../esphome/README.md#привязки-панели-из-studio)
 * [Настроить загрузку с портала или собственного сервера](core/config_file_workflow.md)
 
 ## core/ — протокол, конфигурация, команды
@@ -46,7 +47,7 @@
 | [lightspot_boot_flashing.md](integrations/lightspot_boot_flashing.md) | RU | Первичная установка загрузчика STM32F103 по UART/SWD, распиновка и защита Flash |
 | [can_ota.md](integrations/can_ota.md) | RU | Установка и восстановление подписанного приложения LightSpot через мастер CAN |
 | [can_studio_v1.md](../protocol/can_studio_v1.md) | RU | Контракт мастера со Studio: `$can`, HTTP, форматы и тайм-ауты |
-| [ESPHome](../esphome/README.md) | RU | Компонент `lighthub`, панель на CAN и шлюз в HA |
+| [ESPHome](../esphome/README.md) | RU / [EN](../esphome/README.en.md) | Прямой обмен по CAN, панель, узел за мастером LightHub и шлюз в HA |
 | [modbus\_setup.md](integrations/modbus_setup.md) | RU | Настройка Modbus (v2), [диагностика MBUS](integrations/modbus_setup.md#диагностика-mbus), шлюз IP-Modbus |
 | [1wire\_sensors.md](integrations/1wire_sensors.md) | RU | Подключение 1-wire датчиков |
 | [lighthub_studio.md](integrations/lighthub_studio.md) | RU | LightHub Studio: первый проект, снимки, запись, MQTT Discovery, CAN и журнал |

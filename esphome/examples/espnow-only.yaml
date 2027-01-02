@@ -1,0 +1,6 @@
+# Experimental ESP32-S3 endpoint 32. Set the actual radio MAC of gateway 31.
+substitutions:
+  peer_mac: "02:00:00:00:00:31"
+
+packages:
+  endpoint: !include ../tests/radio-only.yaml

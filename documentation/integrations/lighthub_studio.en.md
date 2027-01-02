@@ -52,7 +52,7 @@ Enable CAN and MQTT on the master, import its configuration and run **Прове
 
 Studio 1.6 recognizes ESPHome nodes with `target=2`. In the node's `lighthub` YAML set `discovery_mac` and `controller_id`. Bind the same ID in Studio. Build and update the node with ESPHome.
 
-For a separate panel, wait for a confirmed address, `app` mode and recent activity. On the controlled node's card open **Каналы CAN и привязки ESPHome → Скачать пакет YAML**. The export includes relay, RGB and numeric channels with unique explicit numbers. [Panel setup examples (RU)](../../esphome/README.md#привязки-панели-из-studio)
+For a separate panel, wait for a confirmed address, `app` mode and recent activity. On the controlled node's card open **Каналы CAN и привязки ESPHome → Скачать пакет YAML**. The export includes relay, RGB and numeric channels with unique explicit numbers. [Panel and CAN examples](../../esphome/README.en.md) · [YAML import example (RU)](../../esphome/README.md#привязки-панели-из-studio)
 
 ## Diagnostics
 

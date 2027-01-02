@@ -1,0 +1,51 @@
+# ESP32 DevKit A: owns the output at 21:1. No discovery, server or network.
+substitutions:
+  can_rx: GPIO35
+  can_tx: GPIO22
+
+esphome:
+  name: lh-can-output
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+external_components:
+  - source: {type: local, path: ../components}
+    components: [lighthub]
+
+packages:
+  can: !include ../packages/panel-can.yaml
+
+lighthub:
+  id: lh_bus
+  controller_id: 21
+  local_items:
+    - item_id: 1
+      switch_id: desk_led
+
+switch:
+  - platform: gpio
+    id: desk_led
+    internal: true
+    pin: GPIO23
+    restore_mode: ALWAYS_OFF
+    on_turn_on:
+      - logger.log: "21:1 local ON"
+    on_turn_off:
+      - logger.log: "21:1 local OFF"
+
+# Optional second button: local control also works when B is unplugged.
+binary_sensor:
+  - platform: gpio
+    id: local_key
+    internal: true
+    pin: {number: GPIO18, mode: INPUT_PULLUP, inverted: true}
+    trigger_on_initial_state: false
+    filters:
+      - delayed_on_off: 35ms
+    on_press:
+      - switch.toggle: desk_led

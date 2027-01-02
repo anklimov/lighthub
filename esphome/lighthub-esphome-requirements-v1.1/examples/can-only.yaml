@@ -1,6 +1,0 @@
-# Illustrative only; not compile-tested.
-lighthub:
-  id: lh_bus
-  mode: can
-  can:
-    bitrate: 50000

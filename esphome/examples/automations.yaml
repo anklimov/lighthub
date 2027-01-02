@@ -1,0 +1,81 @@
+# ESP32 DevKit B: button to GND on GPIO18, observing A's output at 21:1.
+substitutions:
+  can_rx: GPIO35
+  can_tx: GPIO22
+
+esphome:
+  name: lh-can-button
+  on_boot:
+    priority: -100
+    then:
+      - delay: 2s
+      - script.execute: read_led
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+external_components:
+  - source: {type: local, path: ../components}
+    components: [lighthub]
+
+packages:
+  can: !include ../packages/panel-can.yaml
+
+lighthub:
+  id: lh_bus
+  controller_id: 0
+  status_timeout: 120s
+  devices:
+    - controller_id: 21
+      device_timeout: 90s
+
+script:
+  - id: read_led
+    then:
+      - lighthub.refresh: {lighthub_id: lh_bus, controller_id: 21, item_id: 1}
+
+interval:
+  - interval: 45s
+    then:
+      - script.execute: read_led
+
+switch:
+  - platform: lighthub
+    id: remote_led
+    internal: true
+    lighthub_id: lh_bus
+    controller_id: 21
+    item_id: 1
+    require_fresh_status: true
+    on_turn_on:
+      - logger.log: "21:1 observed ON"
+    on_turn_off:
+      - logger.log: "21:1 observed OFF"
+    on_item_stale:
+      - logger.log: "21:1 stale"
+
+binary_sensor:
+  - platform: gpio
+    id: remote_key
+    internal: true
+    pin: {number: GPIO18, mode: INPUT_PULLUP, inverted: true}
+    trigger_on_initial_state: false
+    filters:
+      - delayed_on_off: 35ms
+    on_press:
+      - if:
+          condition:
+            and:
+              - lighthub.item_available: remote_led
+              - lighthub.device_online: {lighthub_id: lh_bus, controller_id: 21}
+              - lighthub.route_available: {lighthub_id: lh_bus, controller_id: 21}
+          then:
+            # ESPHome toggle selects ON or OFF from the last observed state.
+            - switch.toggle: remote_led
+          else:
+            - logger.log: "21:1 unavailable, press ignored"
+            - script.execute: read_led

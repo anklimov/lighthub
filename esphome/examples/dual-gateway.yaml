@@ -1,0 +1,6 @@
+# Experimental ESP32-S3 CAN gateway 31. Set the actual radio MAC of endpoint 32.
+substitutions:
+  peer_mac: "02:00:00:00:00:32"
+
+packages:
+  gateway: !include ../tests/dual-gateway.yaml

@@ -135,4 +135,4 @@ Home Assistant — активно развивающийся открытый п
 
 ### Если хочется заглянуть внутрь
 
-[Первый проект в Studio](integrations/lighthub_studio.md) · [Как устроена проводная шина](integrations/can_lightspot.md) · [Панель ESPHome](../esphome/README.md) · [Этапы разработки и испытаний](../esphome/lighthub-esphome-requirements-v1.1/IMPLEMENTATION_BASELINE.md) · [Пример целого дома](implementation_example.md)
+[Первый проект в Studio](integrations/lighthub_studio.md) · [Как устроена проводная шина](integrations/can_lightspot.md) · [Сценарии ESPHome](../esphome/README.md) · [Стенд из двух ESP32](../esphome/examples/README.md) · [Пример целого дома](implementation_example.md)

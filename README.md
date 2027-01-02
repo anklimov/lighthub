@@ -23,7 +23,7 @@ The diagram and JSON are two views of the same project. Studio can also publish 
 * **Try it without hardware:** create a draft from the button-to-light example. No controller or MQTT broker required.
 * **Already running LightHub?** Back up the configuration before upgrading. Use a [build with HTTP API v1](compiled/README.en.md), verify the MAC address and [import a read-only snapshot](documentation/integrations/lighthub_studio.en.md#connect-a-controller). Sending a project replaces the entire configuration and disables automatic portal downloads.
 * **Adding a CAN node?** [Discover and bind LightSpot](documentation/integrations/lighthub_studio.en.md#lightspot-and-can), publish its channels through the master, or [update its signed application over CAN](compiled/README.en.md#lightspot-can-ota). Check the master's `can_events`, `can_node` and `can_ota` flags; HTTP API v1 alone does not imply these features.
-* **Using ESPHome?** Studio 1.6 recognizes ESPHome nodes on CAN and exports [remote channel bindings for a separate panel](documentation/integrations/lighthub_studio.en.md#esphome). Build and flash ESPHome devices with ESPHome.
+* **Using ESPHome?** [Connect two ESP32s directly over CAN](esphome/README.en.md) without a server or a LightHub controller, or add a touchscreen to an existing LightHub installation. Studio 1.6 can [export the panel bindings](documentation/integrations/lighthub_studio.en.md#esphome). Build and flash the devices with ESPHome.
 
 ## Project links
 
