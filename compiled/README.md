@@ -1,5 +1,7 @@
 # LightHub v5.1.0 — выбор прошивки
 
+[English](README.en.md) · **Русский** · [Документация](../documentation/README.md)
+
 Ревизия исходников `3ad2343_2027-01-01` (поле `fw`). Сборки используют штатные [флаги](../build-flags/) без `custom-build-flags`. В выпуске **18 целей PlatformIO**: 15 обычных и 3 приложения со смещением для LightSpot Boot. Для CAN проверьте `can_events`, `can_node` и `can_ota` установленного мастера в [HTTP API v1](../documentation/core/studio_api.md#наблюдение-can).
 
 **Сохраните рабочий JSON вне платы до обновления.** Для первого запуска см. [инструкцию по прошивке](../documentation/hardware/flashing.md). Для настройки рекомендуем [LightHub Studio](../documentation/integrations/lighthub_studio.md). После обновления проверьте MAC и `fw`, начните с **Только снимок**.

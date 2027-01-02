@@ -1,5 +1,7 @@
 # Документация LightHub
 
+[English](README.en.md) · **Русский** · [О проекте](../README.ru.md) · [Что нового в v5.1.0](../CHANGELOG.md#v510-ru)
+
 **[LightHub и Home Assistant: один дом, два ритма](autonomous_home.md)** — от голоса, ИИ и удалённого доступа до локальной автоматики LightSpot и ESPHome. Сравнение CAN, «Быстрого Modbus» и архитектуры KNX.
 
 ## С чего начать
@@ -84,5 +86,5 @@
 
 ## Прочее
 
-- [../CHANGELOG.md](../CHANGELOG.md) (EN) — история изменений
-- [../../README.md](../README.md) (EN) — общий README проекта
+- [История изменений](../CHANGELOG.md) — v5.1.0 на английском и русском, предыдущие выпуски на английском
+- О проекте: [English](../README.md) · [Русский](../README.ru.md)

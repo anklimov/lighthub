@@ -1,7 +1,12 @@
 # LightHub
-LightHub is a Flexible open-software and open-hardware Smart Home controller for Arduino-Mega, Arduino Due, ESP8266, ESP32, ESP32-C3, STM32, NRF52840 and M5Stack.
 
-**[LightHub и Home Assistant: один дом, два ритма](documentation/autonomous_home.md)** · Как связать приложение, Алису и ИИ с автономными контроллерами и панелями ESPHome. В картинках и на примерах: CAN, «Быстрый Modbus», Wiren Board и KNX.
+**English** · [Русский](README.ru.md)
+
+LightHub is an open-source home automation controller with open hardware. It runs lighting, heating, ventilation and irrigation locally, even when Home Assistant is offline. Use a LightHub board or a supported Arduino Mega, Due, ESP8266, ESP32, ESP32-C3, STM32, nRF52840 or M5Stack.
+
+[Getting started](documentation/README.en.md) · [Firmware by board](compiled/README.en.md) · [Installation](documentation/hardware/flashing.en.md) · [What's new in v5.1.0](CHANGELOG.md#v510--can-discovery-lightspot-ota-and-firmware-stability)
+
+[LightHub and Home Assistant (RU)](documentation/autonomous_home.md) illustrates how local automation works with voice control, remote access and ESPHome panels. It compares CAN, Fast Modbus, Wiren Board and KNX.
 
 ## Start with LightHub Studio
 
@@ -13,12 +18,12 @@ LightHub is a Flexible open-software and open-hardware Smart Home controller for
 
 The diagram and JSON are two views of the same project. Studio can also publish devices to Home Assistant via MQTT Discovery. Once configured, LightHub runs the local automation even when Home Assistant is offline.
 
-[Add the repository to Home Assistant](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fanklimov%2Flighthub-studio) · [Быстрый старт на русском](documentation/integrations/lighthub_studio.md) · [Firmware by board](compiled/README.md)
+[Add the repository to Home Assistant](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fanklimov%2Flighthub-studio) · [Studio quick start](documentation/integrations/lighthub_studio.en.md)
 
-* **Try it without hardware:** open **Новый проект → Кнопка → свет → Создать черновик**. No controller or MQTT broker required.
-* **Already running LightHub?** Back up the configuration before upgrading. Use a [build with HTTP API v1](compiled/README.md), verify the MAC and choose **Подключить → Только снимок → Проверить и импортировать**. Sending a project replaces the entire configuration and disables automatic portal downloads.
-* **Adding a CAN node?** [Discover and bind LightSpot](documentation/integrations/lighthub_studio.md#lightspot-и-шина-can), publish its channels through the master, or [update its signed application over CAN](documentation/integrations/can_ota.md). Check the master's `can_events`, `can_node` and `can_ota` flags; HTTP API v1 alone does not imply these features.
-* **Using ESPHome?** Studio 1.6 recognizes ESPHome nodes on CAN and exports [remote channel bindings for a separate panel](esphome/README.md#привязки-панели-из-studio). Build and flash ESPHome devices with ESPHome.
+* **Try it without hardware:** create a draft from the button-to-light example. No controller or MQTT broker required.
+* **Already running LightHub?** Back up the configuration before upgrading. Use a [build with HTTP API v1](compiled/README.en.md), verify the MAC address and [import a read-only snapshot](documentation/integrations/lighthub_studio.en.md#connect-a-controller). Sending a project replaces the entire configuration and disables automatic portal downloads.
+* **Adding a CAN node?** [Discover and bind LightSpot](documentation/integrations/lighthub_studio.en.md#lightspot-and-can), publish its channels through the master, or [update its signed application over CAN](compiled/README.en.md#lightspot-can-ota). Check the master's `can_events`, `can_node` and `can_ota` flags; HTTP API v1 alone does not imply these features.
+* **Using ESPHome?** Studio 1.6 recognizes ESPHome nodes on CAN and exports [remote channel bindings for a separate panel](documentation/integrations/lighthub_studio.en.md#esphome). Build and flash ESPHome devices with ESPHome.
 
 ## Project links
 
@@ -30,50 +35,33 @@ The diagram and JSON are two views of the same project. Studio can also publish 
 
   * [Doxygen autodocumentation for developers](https://anklimov.github.io/doxygen/)
 
-  * [In-repo documentation (RU)](documentation/README.md)
+  * Documentation: [English](documentation/README.en.md) · [Русский](documentation/README.md)
 
   * [Latest release notes](https://github.com/anklimov/lighthub/releases)
 
 ## LightHub v5.1.0
-* Discover CAN nodes in Studio and update [LightSpot applications over CAN](documentation/integrations/can_ota.md) with signed packages for 128 KiB and 512 KiB boards.
+* Discover CAN nodes in Studio and update [LightSpot applications over CAN](compiled/README.en.md#lightspot-can-ota) with signed packages for 128 KiB and 512 KiB boards.
 * [Firmware changes](CHANGELOG.md): corrected PID timeouts and Modbus reads, bounded MQTT topics, Art-Net through channel 512 and hardware PWM on ESP32 and ESP32-C3.
-* [Controller API v1](documentation/core/studio_api.md) — board identification, build features, diagnostics and separate revisions for saved and running configurations. MQTT now also reports `$ip` and `$info`.
-* Full-featured CAN driver released — controller-to-controller communication over 2-wire CAN bus, "lightspot" non-IP peripheral controllers ([CAN docs](documentation/integrations/can_lightspot.md))
-* Sprinkler controller module (CH 23) released — autonomous water-tank watering system ([docs](documentation/modules/Sprinkler_module.md))
-* Multivent module (CH 18) — multi-zone ventilation/HVAC control ([docs](documentation/modules/multivent_module_description.md))
-* Rotary encoder input (T:32) with profiles ([docs](documentation/core/rotary_encoder.md))
+* [HTTP API v1 (RU)](documentation/core/studio_api.md) reports board identity, build features, diagnostics and separate revisions for saved and running configurations. MQTT also reports `$ip` and `$info`.
 
-It may operate both: 
-* On [especially designed hardware board](http://www.lazyhome.ru/index.php/featurerequest) with 16 optocoupled digital inputs, 16 ESD protected digital/analog Inputs/outputs, 8 open-collector outputs (up to 0.5A/50V), DMX IN/OUT, MODBUS RTU and hardware 1-wire support circuit.
-* On plain Arduino MEGA 2560, Arduino DUE, ESP8266, ESP32 and even on [Controllino](http://controllino.biz/)
-(Controllino is not tested enough)
+## What you can connect
 
-Lighthub allows connecting together:
-* Contact sensors (switches, buttons etc)
-* Analog sensors (Leak detectors, Knobs etc)
-* 1-Wire temperature sensors (up to 20 on single bus)
-* Temperature/Humidity/CO2 sensors: DHT22, CS811, HDC1080 and any type of Modbus connected devices
-* Standard nonexpensive Relay board with TTL inputs, [like this](http://ali.pub/2zlosh) to control AC powered lamps, floor heaters, boilers etc
-* [Standard nonexpensive LED dimmers](http://ali.pub/2zlokp) and [AC DMX-512 dimmers](http://ali.pub/2zlont)
-* Modbus RTU devices (Currently, possible to control any type of Modbus devices - e.c dimmers, sensors, wall climate panels, HVAC e.t.c
-* Simple DMX wall sensor panel [like this](http://ali.pub/2zlohe)
+The [LightHub board](http://www.lazyhome.ru/index.php/featurerequest) has 16 optically isolated digital inputs, 16 ESD-protected digital/analog I/O pins, eight open-collector outputs (up to 0.5 A/50 V), DMX IN/OUT, Modbus RTU and a 1-Wire interface. On other boards, available interfaces depend on the hardware and build.
+
+* Switches, buttons, analog leak detectors, knobs and [rotary encoders](documentation/core/rotary_encoder.md).
+* 1-Wire temperature probes, humidity and CO₂ sensors, and Modbus RTU devices.
+* [TTL relay boards](http://ali.pub/2zlosh) for lights and heating, [LED dimmers](http://ali.pub/2zlokp), [AC DMX-512 dimmers](http://ali.pub/2zlont) and [DMX wall panels](http://ali.pub/2zlohe).
+* [Irrigation controllers](documentation/modules/Sprinkler_module.md), [multi-zone ventilation](documentation/modules/multivent_module_description.md) and HVAC panels.
+* Other controllers and LightSpot nodes without IP addresses on a [two-wire CAN bus](documentation/integrations/can_lightspot.md).
 
 [List of non-expensive compatible components from AliExpress here](http://ppv.alipromo.com/custom/promo.php?hash=pjagwaovaero6vkeabjpkpvy4gznbgkc&landing_id=39661)
 
 ![LightHub application diagram](documentation/reference/images/LightHubAppDiagram.png "LightHub application diagram")
 
-Where is possible both, to configure local control/mapping between inputs and outputs (light, floor heating thermostats) and remote control from MQTT enabled software and between controllers. At the moment, LightHub tested and perfectly working with following set of complementary free software:
-* [HomeAssistant](https://www.home-assistant.io) - the best choice of HomeAutomation system
-* [Openhab or Openhab2 Smarthome software](http://www.openhab.org/)
-Openhab provides own native mobile app both, for IoS and Android, and even allow you to use Apple's HomeKit and Google Home to say "Siri, turn on light in bedroom" or "Hey Google, set bedroom light to Red" but requires some server to be installed in-premises (Raspberry PI with [Openhabian](https://docs.openhab.org/installation/openhabian) will good enough)
-* [HomeRemote mobile client](http://thehomeremote.com/)
-Home Remote mobile applicatios for IoS and Android requires just MQTT broker to be working. Any Cloud-based MQTT broker, like [CloudMQTT](https://www.cloudmqtt.com/) will enough to serve average household, even with free account. 
-* [Node-Red](https://nodered.org/)  Possibly, the best solution to deploy event-based authomation and scripting on top of MQTT/LightHub. The easy to use universal and visual tool to wire many different devices in single system. Having own Dashbord which allow control from web/mobile web, even without mobile apps (excelent co-working with OpenHab and HomeRemote)
+A wall switch can operate a light locally while [Home Assistant](https://www.home-assistant.io), [openHAB](https://www.openhab.org/), [Home Remote](http://thehomeremote.com/) or [Node-RED](https://nodered.org/) controls the same light over MQTT. In larger installations, multiple controllers can exchange commands and status through a shared broker.
 
-Scalability of Lighthub is virtually unlimited: Setup so many controllers you needed in most convenient places of your house - MQTT broker will allow controllers communicate each other and with Openhab/NodeRed/HomeRemote and propagate commands across network.
-
-# Documentation
-* [In-repo documentation index](documentation/README.md) (RU): JSON configuration, channel types, MQTT API, CLI, integrations (CAN, Modbus, 1-Wire, HA/OpenHAB), hardware
+## Documentation
+* [Documentation index](documentation/README.en.md): setup, firmware, JSON configuration, channel types, MQTT API, CLI, integrations and hardware
 * [Implementation example](documentation/implementation_example.md) (RU): end-to-end cookbook — from a single controller to a distributed fault-tolerant setup (CAN, dual brokers, HA)
 * [Configuration examples](documentation/examples/README.md): ready-to-adapt JSON samples, leveled easy/complex
 * [Russian-language Wiki](https://www.lazyhome.ru/dokuwiki/doku.php)
@@ -81,40 +69,16 @@ Scalability of Lighthub is virtually unlimited: Setup so many controllers you ne
 * [Legacy browser plugin](https://github.com/anklimov/zeroconf-lighthub) for installations without Home Assistant
 * [Release notes](https://github.com/anklimov/lighthub/releases)
 
-# Platforms specific details:
+## Platform notes
 
-**AVR** version (Arduino Mega) is basic, long time in production and have most functions
-* DMX-out is software (DMXSimple) on pin3, can be re-defined to PIN 18 (USART1 TX)
-* DMX-in - hardware
-* WIZNET 5100 and 5500 Ethernets are supported
-* Modbus on USART2
-* Very limited in terms of RAM available
-* OptiBoot bootloader recommended
+* **LightHub 2.1+ and Arduino Due** use hardware DMX IN/OUT on USART1 (pins 18/19) and Modbus on USART2. Choose `lighthub21` for W5500 on CS 53 or `due` for a standard Ethernet Shield on CS 10.
+* **Arduino Mega** supports Wiznet W5100/W5500 and has limited RAM. The stock `mega2560` build selects pin 18 for DMX OUT. Use HEX over USB. The `mega2560-optiboot` build requires Optiboot.
+* **ESP8266, ESP32, ESP32-C3 and M5Stack** use Wi-Fi. Use PlatformIO for the first installation. UART, DMX and CAN support depend on the board and flags.
+* **STM32** supports Wiznet, ENC28J60 or a CAN-only LightSpot configuration. Separate builds are available for the nRF52840 DK and [Controllino](http://controllino.biz/).
 
-**SAM3X8E** (Arduino DUE): (Tested. In production. Recomended hardware at current moment)
-* Reachest funcionality from all possible options
-* both, DMX-in and DMX-out are hardware USART based. Use USART1 (pins 18 and 19) for DMX-out and DMX-in
-* WIZNET 5100 and 5500 Ethernets are supported
-* Modbus on USART2
+## Custom build flags
 
-**ESP8266, ESP32, ESP32-C3**: (Tested)
-* DMX-OUT on USART1 TX
-* DMX-IN - disabled - not possible to deploy in ESP8266
-* Modbus - disabled on ESP8266, Might be configured  on USART0 instead CLI/DEBUG, on ESP32 binded with UART2
-* Uses Wifi interface instead wired connection
-* ESP32 supports CAN bus (GPIO 35 RX / GPIO 5 TX)
-
-**STM32**: (Tested)
-* Ethernet via ENC28J60 (stm32-enc2860), CAN bus, no-IP build (stm32-noip) for lightspot over CAN
-
-**NRF52840**: (Tested)
-* WiFi + Ethernet (Wiznet)
-
-**LightHub21**: DUE-based board with CAN (lightspot gateway)
-
-**M5Stack / Controllino**: early development stage
-
-# Custom build flags
+Check the [environment](platformio.ini) and its [stock flags](build-flags/) first. For local options, add `-D` definitions to `custom-build-flags/build_flags_<environment>`. The following examples and defaults vary by target.
 
 * MY_CONFIG_SERVER=192.168.1.1 // address of external JSON-config http://192.168.1.1/de-ad-be-ef-fe-00.config.json
 * WATCH_DOG_TICKER_DISABLE //disable wdt feature
@@ -163,7 +127,7 @@ Scalability of Lighthub is virtually unlimited: Setup so many controllers you ne
 
 
 
-# Default compilation behavior:
+## Default compilation behavior
 * Config server: lazyhome.ru (hosting of config files available for all registred users of portal - see MyDevices tab)
 * Watchdog enabled
 * 1-Wire communication with DS2482-100 I2C driver
