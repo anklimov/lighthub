@@ -17,6 +17,8 @@ The diagram and JSON are two views of the same project. Studio can also publish 
 
 * **Try it without hardware:** open **Новый проект → Кнопка → свет → Создать черновик**. No controller or MQTT broker required.
 * **Already running LightHub?** Back up the configuration before upgrading. Use a [build with HTTP API v1](compiled/README.md), verify the MAC and choose **Подключить → Только снимок → Проверить и импортировать**. Sending a project replaces the entire configuration and disables automatic portal downloads.
+* **Adding a CAN node?** [Discover and bind LightSpot](documentation/integrations/lighthub_studio.md#lightspot-и-шина-can), publish its channels through the master, or [update its signed application over CAN](documentation/integrations/can_ota.md). Check the master's `can_events`, `can_node` and `can_ota` flags; HTTP API v1 alone does not imply these features.
+* **Using ESPHome?** Studio 1.6 recognizes ESPHome nodes on CAN and exports [remote channel bindings for a separate panel](esphome/README.md#привязки-панели-из-studio). Build and flash ESPHome devices with ESPHome.
 
 ## Project links
 
@@ -32,7 +34,9 @@ The diagram and JSON are two views of the same project. Studio can also publish 
 
   * [Latest release notes](https://github.com/anklimov/lighthub/releases)
 
-## LightHub v5.0.0
+## LightHub v5.1.0
+* Discover CAN nodes in Studio and update [LightSpot applications over CAN](documentation/integrations/can_ota.md) with signed packages for 128 KiB and 512 KiB boards.
+* [Firmware changes](CHANGELOG.md): corrected PID timeouts and Modbus reads, bounded MQTT topics, Art-Net through channel 512 and hardware PWM on ESP32 and ESP32-C3.
 * [Controller API v1](documentation/core/studio_api.md) — board identification, build features, diagnostics and separate revisions for saved and running configurations. MQTT now also reports `$ip` and `$info`.
 * Full-featured CAN driver released — controller-to-controller communication over 2-wire CAN bus, "lightspot" non-IP peripheral controllers ([CAN docs](documentation/integrations/can_lightspot.md))
 * Sprinkler controller module (CH 23) released — autonomous water-tank watering system ([docs](documentation/modules/Sprinkler_module.md))

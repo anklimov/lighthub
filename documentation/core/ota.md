@@ -2,9 +2,11 @@
 
 ## Обновление из LightHub Studio
 
-Если на плате уже есть HTTP API v1, откройте [LightHub Studio](../integrations/lighthub_studio.md), сохраните снимок и выберите [образ своей платы](../../compiled/README.md). Studio 1.0 принимает только образы приложения `.bin`: Due — 16–256 КиБ, ESP32 и ESP32-C3 — 16 КиБ–3 МиБ. Загрузчик, полный образ flash и `.hex` не подходят. После перезапуска проверьте `fw` и активную ревизию. Для первой установки см. [заливку прошивки](../hardware/flashing.md).
+**Сетевой контроллер LightHub.** Если на плате уже есть HTTP API v1, откройте [LightHub Studio](../integrations/lighthub_studio.md), сохраните снимок и выберите [образ своей платы](../../compiled/README.md). Через `/sketch` Studio передаёт только `.bin` приложения: Due — 16–256 КиБ, ESP32 и ESP32-C3 — 16 КиБ–3 МиБ. Загрузчик, полный образ Flash и `.hex` не подходят. После перезапуска проверьте `fw` и активную ревизию. Для первой установки см. [заливку прошивки](../hardware/flashing.md).
 
-Для устройств LightSpot без IP [обновление через мастер CAN и Studio](../integrations/can_ota.md) реализовано и проверено на живых платах STM32F103RB и high-density.
+**LightSpot без IP.** После [первичной установки загрузчика](../integrations/lightspot_boot_flashing.md) выберите **Устройства CAN → Обслуживание CAN → Проверить узел**. Приложение передаётся [через мастер CAN](../integrations/can_ota.md) в подписанном файле `.lhfw`. Выберите [light или full](../../compiled/README.md#lightspot-can-ota) по плате, памяти и распиновке.
+
+**Узел ESPHome (`target=2`).** Для сборки и обновления используйте ESPHome. [Экспорт YAML из Studio](../../esphome/README.md#привязки-панели-из-studio) предназначен для отдельной панели.
 
 ## ArduinoOTA без Studio
 

@@ -58,12 +58,15 @@ mosquitto_sub -h 192.168.55.2 -v -t 'myhome/+/$can' -t 'myhome/+/$info'
 ```text
 myhome/lh01/$can {"mac":"DE:54:71:48:17:2E","known":true,"id":21,"target":1,"mode":"app","ota_capable":false}
 myhome/lh02/$can {"mac":"DE:54:71:48:17:2E","known":false,"target":1,"mode":"app","ota_capable":false}
+myhome/lh01/$can {"mac":"02:00:00:00:00:22","known":true,"id":22,"target":2,"mode":"app","ota_capable":false}
 myhome/lh02/$can {"id":21,"uptime":5}
 myhome/lh01/$can {"id":21,"freeheap":20200}
 myhome/lh01/$can {"id":21,"status":91}
 ```
 
 `status` — номер канала, не его значение; `freeheap` — свободная RAM/куча LightSpot в байтах из отдельного кадра `metric.FreeHeap` (сборки `r2` и новее). События `uptime`, `freeheap` и `status` приходят отдельными сообщениями. Для проверки отключите MQTT, перезапустите LightSpot и убедитесь, что назначение адреса и выдача конфигурации по CAN продолжаются. После возврата MQTT дождитесь следующего uptime; история событий на контроллере не хранится.
+
+`target=2` — [ESPHome с `discovery_mac`](../../esphome/README.md#узел-esphome-в-studio). `id` от мастера должен совпасть с `controller_id` в YAML. `target=1` — LightSpot. Наличие `can_events:1` не заменяет `can_node:1` для адресного опроса и `can_ota:1` для передачи `.lhfw`. [Контракт HTTP и MQTT](../../protocol/can_studio_v1.md).
 
 #### Метаданные контроллера
 

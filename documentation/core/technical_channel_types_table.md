@@ -12,7 +12,7 @@
 | 0 | DMX | DMX Dimmer | DMX одного или нескольких каналов | int/array | `1` или `[1,2,3,4]` |
 | 1 | DMXRGBW | DMX RGBW | DMX RGB+White (4 канала) | int | `10` (DMX 10-13) |
 | 2 | DMXRGB | DMX RGB | DMX RGB (3 канала) | int | `15` (DMX 15-17) |
-| 3 | PWM | PWM Output | GPIO PWM (1-5 каналов) | int/array | `9` или `[11,12,13,14]` |
+| 3 | PWM | PWM Output | GPIO PWM (1, 3 или 4 канала) | int/array | `9` или `[11,12,13,14]` |
 | 4 | MBUSDIM | Modbus Dimmer | AC диммер Modbus (Legacy) | array | `[96, 0, 0, 255]` |
 | 5 | THERMO | Thermostat | ON/OFF термостат | array | `[24, 33]` (GPIO, T°C) |
 | 6 | RELAY | Relay Output | GPIO реле | int | `23` (GPIO pin) |
@@ -112,9 +112,9 @@
 | **Назначение** | ШИМ на GPIO пины Arduino/ESP |
 | **Конфигурация** | int (один pin) или array (несколько) |
 | **Формат конфига** | `[3, 9]` или `[3, [11, 12, 13]]` |
-| **GPIO диапазон** | 0-53 (зависит от платы) |
+| **GPIO диапазон** | Выходные GPIO конкретной платы; базовый пин не может быть 0 |
 | **Диапазон PWM** | 0-255 |
-| **Частота** | 4000 Гц (Mega2560, таймеры 3/4); на ESP32 PWM недоступен (stub) |
+| **Частота** | Около 4 кГц на Mega2560 (таймеры 3/4); 1 кГц, LEDC 8 бит на ESP32 и ESP32-C3 |
 | **Суффиксы** | /cmd, /val, /set |
 
 ### CH\_MODBUS (4) — AC Dimmer (Legacy)

@@ -1,8 +1,10 @@
 # Заливка прошивки
 
-Сначала сохраните рабочую конфигурацию **вне платы**. Выберите [образ v5.0.0 по модели и поддержке HTTP API v1](../../compiled/README.md). Для LightHub с W5500 на CS 53 нужен `lighthub21`, для обычной Arduino Due с Ethernet Shield — `due`. Это разные сборки на одном процессоре.
+Сначала сохраните рабочую конфигурацию **вне платы**. Выберите [образ v5.1.0 по модели и поддержке HTTP API v1](../../compiled/README.md). Для LightHub с W5500 на CS 53 нужен `lighthub21`, для обычной Arduino Due с Ethernet Shield — `due`. Это разные сборки на одном процессоре.
 
 Если контроллер уже поддерживает HTTP API v1, см. [обновление через Studio](../core/ota.md). Для первого подключения после прошивки откройте [LightHub Studio](../integrations/lighthub_studio.md), сверьте MAC и импортируйте снимок.
+
+**LightSpot с CAN OTA:** сначала выберите [загрузчик и приложение по плате](../../compiled/README.md#lightspot-can-ota). Загрузчик устанавливают по [UART или SWD](../integrations/lightspot_boot_flashing.md), приложение `.lhfw` — из Studio через мастер. Обычный `stm32-noip/firmware.bin` записывается с начала Flash и заменит установленный загрузчик.
 
 ## Заливка уже откомпилированной прошивки
 
@@ -183,9 +185,9 @@ platformio - намного более гибкое и профессионал�
 
 ---
 
-## Целевые сборки v5.0.0
+## Целевые сборки v5.1.0
 
-**Фактические окружения (env) в `platformio.ini`:**
+**Окружения PlatformIO, входящие в выпуск v5.1.0:**
 
 | env | Платформа / описание | Папка в `compiled/` |
 |-----|----------------------|---------------------|
@@ -204,8 +206,11 @@ platformio - намного более гибкое и профессионал�
 | `stm32` | STM32 (olmexino) + WIZNET 5X00 | `stm32/` |
 | `stm32-enc2860` | STM32 + ENC28J60 | `stm32-enc2860/` |
 | `stm32-noip` | STM32, без IP-стека (LightSpot) | `stm32-noip/` |
+| `stm32-noip-canota` | Базовая сборка со смещением, PA11/PA12, только для упаковки | `stm32-noip-canota/` |
+| `stm32-noip-canota-light` | LightSpot 128 КиБ, PB8/PB9, подписанный пакет | `stm32-noip-canota-light/` |
+| `stm32-noip-canota-full` | LightSpot 512 КиБ, PA11/PA12, подписанный пакет | `stm32-noip-canota-full/` |
 
-(Также в `platformio.ini` есть служебные env `Upload_ISP` и `fuses_bootloader` для прошивки OPTIBOOT — они не являются целевыми сборками.)
+Для [обновления через CAN](../integrations/can_ota.md#сборка-и-проверка) выбирайте `.lhfw` для вашей платы. Смещённые BIN трёх целей `canota` предназначены только для упаковки. `Upload_ISP` и `fuses_bootloader` — служебные окружения для Optiboot.
 
 **Расхождения wiki ↔ кода:**
 - Список целей в wiki устарел: упоминаются несуществующие env `mega2560slim-5100`, `mega2560-5500`, `due-5100`, `due-5500`. В текущем `platformio.ini` их нет — для DUE и Mega используется универсальный Wiznet-драйвер (`due`, `mega2560`). Список в тексте исправлен по факту (см. примечание выше).

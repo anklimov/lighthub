@@ -1,4 +1,5 @@
 # Keep the exact bytes covered by SHA256SUMS on every checkout.
 */firmware.hex binary
 */firmware.bin binary
+*/firmware.lhfw binary
 SHA256SUMS text eol=lf

@@ -6,8 +6,10 @@
 
 **Начните с [LightHub Studio](integrations/lighthub_studio.md) — визуального редактора для Home Assistant.** Создайте проект с нуля или откройте настройки работающего контроллера в виде схемы. По стрелкам можно проследить, как датчики в разных комнатах управляют общей вентиляцией, а затем изменить настройки и сохранить новую версию. Это рекомендуемый способ настройки и управления LightHub.
 
-* [Выбрать прошивку v5.0.0 для своей платы](../compiled/README.md) · [Как прошить](hardware/flashing.md)
+* [Выбрать прошивку v5.1.0 для своей платы](../compiled/README.md) · [Как прошить](hardware/flashing.md)
 * [Проверить HTTP API v1, MQTT и ревизии Flash/RAM](core/studio_api.md)
+* [Подключить LightSpot к мастеру](integrations/lighthub_studio.md#lightspot-и-шина-can) · [Выбрать загрузчик и приложение](../compiled/README.md#lightspot-can-ota)
+* [Настроить узел ESPHome и выгрузить привязки для панели](../esphome/README.md#привязки-панели-из-studio)
 * [Настроить загрузку с портала или собственного сервера](core/config_file_workflow.md)
 
 ## core/ — протокол, конфигурация, команды
@@ -38,11 +40,15 @@
 
 | Файл | Я | Описание |
 |--|--|--|
-| [can\_lightspot.md](integrations/can_lightspot.md) | RU | CAN-шина, lightspot, протокол datagram, шлюз |
-| [modbus\_setup.md](integrations/modbus_setup.md) | RU | Настройка Modbus (v2), режим шлюза IP-Modbus |
+| [can\_lightspot.md](integrations/can_lightspot.md) | RU | CAN, адресация, LightSpot, конфигурация и шлюз MQTT |
+| [lightspot_boot_flashing.md](integrations/lightspot_boot_flashing.md) | RU | Первичная установка загрузчика STM32F103 по UART/SWD, распиновка и защита Flash |
+| [can_ota.md](integrations/can_ota.md) | RU | Установка и восстановление подписанного приложения LightSpot через мастер CAN |
+| [can_studio_v1.md](../protocol/can_studio_v1.md) | RU | Контракт мастера со Studio: `$can`, HTTP, форматы и тайм-ауты |
+| [ESPHome](../esphome/README.md) | RU | Компонент `lighthub`, панель на CAN и шлюз в HA |
+| [modbus\_setup.md](integrations/modbus_setup.md) | RU | Настройка Modbus (v2), [диагностика MBUS](integrations/modbus_setup.md#диагностика-mbus), шлюз IP-Modbus |
 | [1wire\_sensors.md](integrations/1wire_sensors.md) | RU | Подключение 1-wire датчиков |
-| [lighthub_studio.md](integrations/lighthub_studio.md) | RU | LightHub Studio: первый проект, снимки, запись, MQTT Discovery |
-| [homeassistant.md](integrations/homeassistant.md) | RU | Home Assistant: ручная настройка MQTT в YAML |
+| [lighthub_studio.md](integrations/lighthub_studio.md) | RU | LightHub Studio: первый проект, снимки, запись, MQTT Discovery, CAN и журнал |
+| [homeassistant.md](integrations/homeassistant.md) | RU | Home Assistant: MQTT Discovery, ESPHome и ручная настройка MQTT в YAML |
 | [openhab.md](integrations/openhab.md) | RU | Интеграция с OpenHAB |
 | [work\_remotely.md](integrations/work_remotely.md) | RU | Работа дистанционно (cloud-брокеры) |
 

@@ -231,9 +231,14 @@ mosquitto_sub -h 192.168.1.100 -t "myhome/s_out/#" -v
 # Статус конкретной лампы
 mosquitto_sub -h 192.168.1.100 -t "myhome/s_out/lamp1/#" -v
 
-# Служебная статистика
-mosquitto_sub -h 192.168.1.100 -t "myhome/lighthub01/\$stats" -v
+# Статистика самого контроллера, включая uptime и freeheap
+mosquitto_sub -h 192.168.1.100 -t 'myhome/lighthub01/$stats/#' -v
+
+# Сведения о мастерах и новые события CAN (без retain для $can)
+mosquitto_sub -h 192.168.1.100 -t 'myhome/+/$info' -t 'myhome/+/$can' -v
 ```
+
+`$can` сообщает об активности узла, а значения его каналов идут в обычную ветку состояний мастера. [Пример адресации](../integrations/can_lightspot.md#функция-шлюза).
 
 ---
 

@@ -68,7 +68,8 @@ Response (`status=1`, `deviceId` = reporting controller ID, `subjId=0`, DLC=8):
 | 6–7 | reserved, must be zero |
 
 Capability bits: `0x01` itemQuery, `0x02` uptime heartbeat, `0x04` lookup
-client, `0x08` lookup server, `0x10` config client, `0x20` config server.
+client, `0x08` lookup server, `0x10` config client, `0x20` config server,
+`0x40` OTA entry from the application, `0x100` OTA bootloader.
 Capabilities describe implemented features, not authorization.
 
 ## Explicit payload layout
@@ -105,10 +106,13 @@ Extended CAN data ID `0x02000000`, DLC 6 or 8. Bytes 0–5 are the MAC. For
 DLC 8, byte 6 is the hardware target (0 = unspecified); byte 7 is `0x10`
 plus mode (0 app, 1 boot, 2 recovery) and bit 2 if CAN OTA is supported.
 Unrecognized version, reserved bit 3 or mode 3: use the MAC only. Current
-`stm32-noip` sends `01 10` after the MAC. The reply retains DLC 6, the
+`stm32-noip` sends `01 10` after the MAC. LightSpot OTA application, boot
+and recovery send `01 14`, `01 15` and `01 16` respectively. An ESPHome node
+with `discovery_mac` sends `02 10` and checks the reply against its configured
+`controller_id`. The reply retains DLC 6, the
 same MAC, `status=1`, nonzero assigned ID and configuration CRC16 in `subjId`.
-This optional extension does not change the capabilities version or advertise
-OTA support. See [the Studio event contract](can_studio_v1.md).
+The extension does not change the capabilities version. Node OTA support
+and the master's HTTP `can_ota:1` are independent. See [the Studio event contract](can_studio_v1.md).
 
 ## Host checks
 
@@ -127,8 +131,8 @@ ESPHome `95e8e79b832f97cf3843e61dffa91364f1a465a0` (`2026.12.2`).
 
 - Firmware CAN driver handles `itemQuery` and `capabilities` requests, ignores
   RTR, and advertises protocol 1.1 capabilities (`lighthub/candriver.*`).
-- ESPHome component `esphome/components/lighthub` implements CAN-only
-  command/status, entity mappings and capability-gated status actions.
-- Streaming/config transfer and radio transport remain out of scope for this
-  stage. Current limitations are documented in
-  `esphome/components/lighthub/README.md`.
+- The [ESPHome component](../esphome/components/lighthub/README.md) implements
+  CAN commands, status reports, typed local items, discovery and remote panels.
+  Its experimental ESP-NOW transport does not stream configuration or firmware.
+- LightHub masters handle [signed LightSpot application updates](../documentation/integrations/can_ota.md)
+  over CAN using `OTAFrame` (4) and `auth` (5). This is separate from ESPHome OTA.

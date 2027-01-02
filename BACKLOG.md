@@ -2,6 +2,25 @@
 
 Known issues and deferred items (code and docs). Format: `ID — item — context/status`.
 
+## v5.1.0 stabilization
+
+Source revision `3ad2343`. The owner confirmed testing on a LightHub controller.
+All 18 stock environments built. Host checks used simulated I/O, not hardware
+coverage of every board. See [release images](compiled/README.md).
+
+| Audit IDs | Resolved in v5.1.0 | Verification |
+|---|---|---|
+| 1.01–1.09 | PID seconds and overflow, polling progress, thermostat guard, MAC parsing and persistence, MBUS resend width | PID rollover, malformed MAC and write failures |
+| 1.11–1.32 | Bounded MQTT topics, templates, subscriptions, retained cleanup and flash strings | Exact fit, overflow, full packets and missing template keys |
+| 2.01–2.11, 2.14–2.15 | MBUS word assembly, state initialization, address and buffer bounds, signed values, `map.def` depth, signed bytes and 32-bit baud | Register 65535, missing second word, signed bytes and cycles |
+| 3.05, 3.08 | Named setup failures and safe PID diagnostics | Build and code review |
+| 4.01–4.11, 4.13–4.14 | DMX allocation, indexing, interrupt handoff and 16-bit Art-Net bounds | Groups 0, 15, 16, 31 and channels 256–512 |
+| 4.16–4.17, 4.19 | PWM initialization, ESP32 LEDC channel reuse, AVR white-channel arithmetic | Simulated LEDC duty and pin reuse; AVR build |
+| 5.01–5.12, 5.14 | CLI passwords and write results, input timer, logging, command formatting, legacy Modbus result | Short writes, failed commit, short buffers and 32-bit extremes |
+
+Deferred audit IDs: 1.10; 2.12–2.13, 2.16–2.24; 3.01–3.04, 3.06–3.07, 3.09;
+4.12, 4.15, 4.18; 5.13.
+
 ## Code
 
 - **CONFIG-BIN-RETIRE** — Migrate zeroconf-lighthub to authenticated
@@ -33,8 +52,9 @@ Known issues and deferred items (code and docs). Format: `ID — item — contex
   (Mega2560, ESP8266) — designed in the CAN draft doc, not implemented in `candriver.cpp`.
 - **ROTARY-T99** — Rotary input `T:99` with profiles and `goto`/`onenter` handlers
   ("scenario" rotary encoder) — designed in the rotary draft doc, not implemented.
-- **PWM-ESP32** — PWM on ESP32 is a stub: `analogWrite` body is `//TBD`
-  (`out_pwm.cpp`). CH_PWM/RGB/RGBW/RGBWW do not work on ESP32 targets.
+- **PWM-RGBWW** — Five-pin `CH_PWM` is recognized as RGBWW but `PixelCtrl`
+  only drives single, RGB and RGBW outputs. Define white-channel mixing and
+  verify it on hardware. DMX RGBWW is a separate driver.
 - **SPILED-DMX-SUBITEM** — LED pixel addressing via subitem (10-20) works only for
   CH_SPILED; the DMX driver ignores subitem. Clarify or implement.
 
@@ -47,6 +67,9 @@ Known issues and deferred items (code and docs). Format: `ID — item — contex
 - **DOC-SITE** — lighthub.github.io: push, optional CI regeneration of Doxygen on code
   changes.
 
-## Release v5.0.0
+## Release v5.1.0 — remaining bench checks
 
-- Verify [Studio and OTA on hardware](documentation/core/studio_api.md) before publishing the GitHub release.
+- Verify LEDC output and reconfiguration on ESP32 and ESP32-C3, DMX/Art-Net
+  boundary channels and MBUS signed/32-bit readings on representative devices.
+- Repeat the [CAN OTA smoke test](documentation/integrations/can_ota.md)
+  with both v5.1.0 packages, including return to `app` and `confirmed=true`.

@@ -1,12 +1,50 @@
-# LightHub CAN → Home Assistant: проверка на стенде
+# LightHub и ESPHome на CAN
 
-**Автономная панель без сервера:** [LightPanel CAN для Waveshare 4.3B-BOX](lighthub-panel.yaml),
+**Автономная панель:** [LightPanel CAN для Waveshare 4.3B-BOX](lighthub-panel.yaml),
 [подключение и установка](lighthub-esphome-requirements-v1.1/LOCAL_PANEL.md).
 Скопируйте `lighthub-panel.yaml`, `packages/` и `components/lighthub/`.
-Wi-Fi, API, MQTT и `secrets.yaml` для панели не нужны. Ниже описан шлюз в HA.
+Wi-Fi, API, MQTT и `secrets.yaml` для панели не нужны. Для подключения к Home Assistant см. [проверку шлюза на стенде](#шлюз-в-home-assistant).
 
 [Принятая концепция 1.2](lighthub-esphome-requirements-v1.1/README.md) ·
 [Компонент, события и условия](components/lighthub/README.md).
+
+## Узел ESPHome в Studio
+
+Узел ESPHome с локальными каналами сам объявляет свой MAC мастеру. Пример полей в **существующем** разделе `lighthub` узла:
+
+```yaml
+lighthub:
+  id: lh_bus
+  canbus_id: can_bus
+  controller_id: 21
+  discovery_mac: "02:00:00:00:00:21"
+```
+
+Задайте собственные уникальные адреса: CAN ID 1–255 и ненулевой индивидуальный MAC. `can_bus` — настроенная шина ESPHome. Без `discovery_mac` узел не отправляет собственный `lookupMAC`. При нормальной работе запрос повторяется при запуске, восстановлении шины и каждые 5 минут.
+
+В [Studio](../documentation/integrations/lighthub_studio.md) выберите **Привязать к мастеру** и укажите ID из YAML. В `can.conf` мастера ключом служит `discovery_mac`, а `can.addr` должен совпасть с `controller_id`. Примените конфигурацию мастера и дождитесь подтверждения. При несовпадении исправьте адреса и перезапустите узел. Профиль `target=2` означает приложение ESPHome: мастер не загружает в него JSON или `.lhfw`. Локальные каналы и их номера настраиваются в YAML.
+
+## Привязки панели из Studio
+
+Для управления с **другой** платы выберите в Studio 1.6 карточку целевого узла (ESPHome или LightSpot). В **Каналы CAN и привязки ESPHome** нажмите **Скачать пакет YAML**. Нужны подтверждённая привязка без конфликтов, свежая активность, режим `app` и актуальный снимок мастера.
+
+Для узла 21 с реле `[[6, 1], 25]` Studio выдаст `lh-21.yaml`, в котором переключатель называется `lh_21_1`. Сохраните файл рядом с основным YAML панели. Пример для собственной панели с настроенными `external_components`, `canbus` и интерфейсом:
+
+```yaml
+packages:
+  room: !include lh-21.yaml
+
+lighthub:
+  id: lh_bus
+  canbus_id: can_bus
+  controller_id: 0
+```
+
+Здесь `0` — локальная панель без собственного объявления, `21` внутри пакета — удалённый узел. В примере `lighthub-panel.yaml` файл `packages/panel-relay.yaml` уже задаёт `devices`, реле `relay` и действия LVGL. При адаптации замените прежнюю запись устройства и реле, перенесите ссылки с `relay` на `lh_21_1`. Простое добавление второго описания того же `controller_id` вызовет ошибку проверки.
+
+Пакет содержит только внутренние `switch` (тип 6), `light` (2) и `sensor` (20) с явным уникальным `item_id` 1–1023. Для адреса с `mac` дождитесь ответа мастера на запрос узла, для управления реле и RGB — ещё и свежего статуса. Проверьте конфигурацию в ESPHome. Собирать её можно на отдельном компьютере с теми же файлами компонента и пакетов.
+
+## Шлюз в Home Assistant
 
 Понадобятся **два устройства**: контроллер LightHub и отдельный ESP32 с
 ESPHome. Сборка проверялась на **ESPHome Device Builder 2026.12.2** с ESP-IDF.
@@ -60,10 +98,9 @@ GPIO5 — загрузочный вывод ESP32; при проблемах с�
 ## 3. Установите локальный компонент
 
 1. В HA установите или откройте **ESPHome Device Builder**. Через Samba,
-   Studio Code Server или другой файловый доступ скопируйте содержимое
-   из `esphome/lighthub-ha.zip` для выбранного профиля в каталог с YAML устройств (`/config/esphome/`).
-   Можно просто скопировать `lighthub-can.yaml` и каталог `components/lighthub/`
-   из `esphome/`. Внутри приложения тот же каталог может называться `/config`.
+   Studio Code Server или другой файловый доступ скопируйте `lighthub-can.yaml`
+   и каталог `components/lighthub/` из `esphome/` в каталог с YAML устройств
+   (`/config/esphome/`). Внутри приложения тот же каталог может называться `/config`.
    Должно получиться:
 
    ```text
@@ -77,7 +114,7 @@ GPIO5 — загрузочный вывод ESP32; при проблемах с�
 
    `path: components` отсчитывается от YAML, не от корня HA. Папка
    `/config/custom_components/` предназначена для интеграций HA, не для ESPHome.
-   Вместо архива можно собрать его из корня репозитория после коммита:
+   Для переноса одним файлом соберите архив из корня репозитория:
 
    ```sh
    git archive --format=zip -o esphome/lighthub-ha.zip HEAD:esphome components/lighthub lighthub-can.yaml
