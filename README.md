@@ -116,7 +116,7 @@ Check the [environment](platformio.ini) and its [stock flags](build-flags/) firs
 * BRIGHT_STEP //Scale DMX bright - Table1
 * BRIGHT_LOG //Scale DMX bright - Table2
 * MCP23017 allow I2C input port extender on MCP23017 chip
-* RESTART_LAN_ON_MQTT_ERRORS //reinit LAN if many mqtt errors occured
+* RESTART_LAN_ON_MQTT_ERRORS //reinit LAN if many mqtt errors occurred
 * DEVICE_NAME short handy device name which is used instead of mac for download config http://{MY_CONFIG_SERVER}/{DEVICE_NAME}_config.json
 * SYSLOG_ENABLE enable UDP SYSLOG support feature(under DEVELOPMENT) that must be configured through config file
 * WITH_PRINTEX_LIB use PrintEx library (develop experimental feature)
