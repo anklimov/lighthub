@@ -69,7 +69,7 @@ public:
  * (MODULE_UATRBRIDGE_UARTA / MODULE_UATRBRIDGE_UARTB, Serial1/Serial2
  * by default): every byte received on A is forwarded to B and vice
  * versa. The byte stream is split into PDUs of at most MAX_PDU (64)
- * bytes using PDELAY inactivity timeout, '*' or '\r' boundaries;
+ * bytes using the PDELAY inactivity timeout, an asterisk or a carriage return;
  * each PDU is reported as a UDP datagram to ip:port (default port
  * 5555, source ports 5551/5552 for directions A/B).
  *

@@ -72,12 +72,6 @@ void printFrame(datagram_t * frame, uint8_t len ) {
 }
 
 
-/**
- * @brief Sends the uptime metric to the CAN bus.
- * 
- * @param ut Uptime value to send.
- * @return true if the message was sent successfully, false otherwise.
- */
 bool canDriver::upTime(uint32_t ut)
 {
   if (!controllerId) return false;  
@@ -97,12 +91,6 @@ bool canDriver::upTime(uint32_t ut)
  return write (id.id, &packet, 4);
 }
 
-/**
- * @brief Sends the salt metric to the CAN bus.
- * 
- * @param salt Salt value to send.
- * @return true if the message was sent successfully, false otherwise.
- */
 bool canDriver::freeHeap(uint32_t bytes)
 {
   if (!controllerId) return false;
@@ -141,11 +129,6 @@ bool canDriver::salt(uint32_t salt)
  return write (id.id, &packet, 4);
 }
 
-/**
- * @brief Sends a protocol 1.1 capabilities request to a remote controller.
- * @param devId Destination device ID (must not be zero).
- * @return true if the request frame was queued for transmission.
- */
 bool canDriver::requestCapabilities(uint8_t devId)
 {
   if (!devId) return false;
@@ -227,14 +210,6 @@ bool canDriver::lookupMAC()
  return res;
 }
 
-/**
- * @brief Requests a frame from the specified device on the CAN bus.
- * 
- * @param devId Device ID to request the frame from.
- * @param _payloadType Type of payload to request.
- * @param seqNo Sequence number for the request.
- * @return true if the request was successful, false otherwise.
- */
 bool canDriver::requestFrame(uint8_t devId, payloadType _payloadType, uint16_t seqNo )
 {
     canid_t id;
@@ -609,15 +584,6 @@ switch (state)
 }
 }
 
-/**
- * @brief Processes a received CAN packet.
- * 
- * @param id Identifier of the CAN packet.
- * @param packet Pointer to the received datagram_t structure.
- * @param len Length of the received packet.
- * @param rtr Indicates if the packet is a remote transmission request.
- * @return true if the packet was processed successfully, false otherwise.
- */
 bool canDriver::processPacket(canid_t id, datagram_t *packet, uint8_t len, bool rtr)
 {
 if (rtr) // Protocol 1.1 uses itemQuery data frames; never interpret RTR payloads.
@@ -960,13 +926,6 @@ while (remoteConfObj)
 return NULL;    
 }
 
-/**
- * @brief Finds a configuration object by device name.
- * 
- * @param devName Name of the device to look for.
- * @param devAddr Pointer to store the device address if found.
- * @return Pointer to the configuration object, or NULL if not found.
- */
 aJsonObject * canDriver::findConfbyName(char* devName, int * devAddr)
 {
 if (!canRemoteConfigObj || canRemoteConfigObj->type != aJson_Object || !devName ) return NULL;
@@ -993,13 +952,6 @@ return NULL;
 }
 
 #if not defined (NOIP)   
-/**
- * @brief Subscribes to MQTT topics based on the CAN configuration.
- * 
- * @param root Pointer to the root topic string.
- * @param buflen Length of the buffer for the topic string.
- * @return true if subscription was successful, false otherwise.
- */
 bool canDriver::subscribeTopics(char * root, size_t buflen)
 {
  if (!root) return false;   
@@ -1035,12 +987,6 @@ while (remoteConfObj)
 }
 #endif
 
-/**
- * @brief Retrieves the device ID associated with a given MAC address.
- * 
- * @param mac MAC address to look up.
- * @return The device ID, or 0 if not found.
- */
 uint8_t canDriver::getIdByMac(macAddress mac)
 {
     char key[18];
@@ -1057,14 +1003,6 @@ aJsonObject *canDriver::lookupConfig(macAddress mac, char (&key)[18])
     return aJson.getObjectItem(canRemoteConfigObj, key);
 }
 
-/**
- * @brief Sends a message over the CAN bus.
- * 
- * @param msg_id Identifier for the message.
- * @param buf Pointer to the datagram_t structure containing the message data.
- * @param size Size of the message data.
- * @return true if the message was sent successfully, false otherwise.
- */
 bool canDriver::write(uint32_t msg_id, datagram_t * buf, uint8_t size)
             {   //
                 if (!ready) {
@@ -1115,28 +1053,12 @@ bool canDriver::write(uint32_t msg_id, datagram_t * buf, uint8_t size)
 
 
 
-/**
- * @brief Sends the status of a specified item.
- * 
- * @param itemNum Item number to send the status for.
- * @param cmd Command structure containing the status information.
- * @param subItem Sub-item identifier.
- * @return true if the status was sent successfully, false otherwise.
- */
 bool canDriver::sendStatus(uint16_t itemNum, itemCmd cmd, int subItem)
 {
  if (!itemNum || !controllerId) return false;
  return sendCommand(controllerId, itemNum, cmd, true, subItem);
 }
 
-/**
- * @brief Sends a command to a specified CAN device.
- * 
- * @param can Pointer to the configuration object for the device.
- * @param cmd Command structure containing the command information.
- * @param status Indicates if the command is a status update.
- * @return true if the command was sent successfully, false otherwise.
- */
 bool canDriver::sendCommand(aJsonObject * can, itemCmd cmd, bool status)
 {    
      if (can && (can->type == aJson_Array))
@@ -1173,16 +1095,6 @@ bool canDriver::sendCommand(aJsonObject * can, itemCmd cmd, bool status)
       return false;  
 }
 
-/**
- * @brief Sends a command to a specified device by ID.
- * 
- * @param devID Device ID to send the command to.
- * @param itemID Item ID to send the command for.
- * @param cmd Command structure containing the command information.
- * @param status Indicates if the command is a status update.
- * @param subItemID Sub-item identifier.
- * @return true if the command was sent successfully, false otherwise.
- */
 bool canDriver::sendCommand(uint8_t devID, uint16_t itemID,itemCmd cmd, bool status,int subItemID )
 {
     canid_t id;
@@ -1415,12 +1327,6 @@ int canStream::readStreamFrame() {
 
 
 
-    /**
-     * @brief Writes a byte to the CAN stream.
-     * 
-     * @param c The byte to write.
-     * @return The number of bytes written, or -1 on error.
-     */
       size_t canStream::write(uint8_t c) 
     { 
         //if ((state != canState::StreamOpenedWrite) || (state != canState::waitingConfirm)) return -1;

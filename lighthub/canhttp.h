@@ -7,6 +7,7 @@
 // deferred responses (tools/can_ota_build.py).
 extern void lightHubDeferredHttpV1();
 
+/// Master-side HTTP handlers for CAN node inspection and LightSpot application uploads.
 namespace can_http {
 using namespace lightspot;
 using Mode = lighthub_protocol::LookupMode;

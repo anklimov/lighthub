@@ -57,7 +57,7 @@ public:
  *  - /set 16-40 - set temperature;
  *  - /cmd - AUTO / HEAT / COOL / FAN_ONLY / DRY, plus ON / OFF;
  *  - /fan - LOW / MEDIUM / HIGH / AUTO / OFF, or a 0-255 value;
- *  - /mode <number> - raw mode code;
+ *  - `/mode <number>` - raw mode code;
   *  - subitems: "lock" ON/OFF, "swing" ON/OFF, "quiet" ON/OFF (legacy
   *    "queit" accepted for backward compatibility), "raw".
  *

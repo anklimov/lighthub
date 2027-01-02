@@ -30,6 +30,7 @@ enum NumericType : uint8_t {
   VALUE_AUTO, VALUE_TENS, VALUE_FLOAT, VALUE_INT32, VALUE_UINT32, VALUE_PERCENTS255, VALUE_CELSIUS, VALUE_FAHRENHEIT
 };
 
+/// Decoded item report. The source is the owner of the reported channel.
 struct StatusEvent {
   uint32_t received_ms{0};
   uint8_t source_device{0};
@@ -43,6 +44,7 @@ struct StatusEvent {
   uint32_t parameter{0};
 };
 
+/// MAC lookup request or assignment. Only extended requests carry a profile.
 struct DiscoveryEvent {
   uint64_t mac;
   uint8_t controller_id;  // 0 on request
@@ -57,7 +59,7 @@ struct MetricEvent {
   uint32_t value;
 };
 
-// Configured at code generation time. Observing traffic never allocates a new device.
+/// One configured peer. Observing traffic never allocates a new device.
 struct DeviceInfo {
   uint8_t id;
   uint64_t mac;
@@ -101,6 +103,14 @@ class LighthubListener {
   virtual void on_lighthub_poll(uint32_t now) { (void) now; }
 };
 
+/**
+ * @brief Bind local ESPHome entities and remote items to the LightHub protocol.
+ *
+ * A nonzero controller ID identifies the owner of local items. A panel
+ * with ID zero can still read and control other nodes. Status listeners
+ * update their own freshness timers independently of device heartbeats.
+ * The optional ESP-NOW transport is experimental.
+ */
 class LighthubComponent : public Component {
  public:
   static constexpr size_t RX_QUEUE_SIZE = 16;
@@ -193,10 +203,13 @@ class LighthubComponent : public Component {
       this->report_local_sensor_(item_id, value, type);
     });
   }
+  /// Return the configured peer, or nullptr if it is not monitored.
   const DeviceInfo *get_device(uint32_t device) const;
   bool bus_off() const { return this->bus_off_; }
   bool transport_available() const;
+  /// Check transport and addressing, not item freshness or execution.
   bool route_available(uint32_t device) const;
+  /// Check recent activity, which may include traffic from a bootloader.
   bool device_online(uint32_t device) const;
   bool device_in_app(uint32_t device) const;
   bool has_capability(uint32_t device, uint32_t mask) const;

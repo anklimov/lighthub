@@ -490,6 +490,7 @@ return (result == node.ku8MBSuccess);
  * @param registerTo Конечный регистр диапазона.
  * @param doExecution Выполнять ли действие.
  * @param submitParam Флаг для подавления повторных действий.
+ * @param depth Число уже выполненных переходов по ссылкам `map.def` (максимум 3).
  * @return Команда itemCmd с результатом.
  */
 itemCmd out_Modbus::findRegister(uint16_t registerNum, uint16_t posInBuffer, uint8_t regType, uint16_t registerFrom, uint16_t registerTo, bool doExecution, bool *submitParam, uint8_t depth)

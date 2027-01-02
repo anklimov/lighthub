@@ -84,7 +84,7 @@ enum sprinklerState {
  *   DREN_EMPTY / VIN / FULL / DRYING / FAULT_VIN / FAULT_DREN / UNKNOWN;
  * - $fault - fault code: 0 = ok, 1 = vin (refill) fault, 2 = dren fault
  *   (or forwarded to the "onFault" object if configured);
- * - /<zone>/$state - per-zone valve state (ON/OFF).
+ * - `/<zone>/$state` - per-zone valve state (ON/OFF).
  */
 class out_sprinkler : public abstractOut {
 public:
@@ -130,7 +130,7 @@ protected:
     aJsonObject * getZone(const char * name);
     /// Find the next zone that must be watered (active, ON with val<set, or ON without set).
     aJsonObject * findNextZone();
-    /// Mark a zone active/inactive and publish its /<zone>/$state.
+    /// Mark a zone active/inactive and publish its `/<zone>/$state`.
     void setZoneActive(aJsonObject * zone, bool active);
     /// Increment a zone counter ("val") by value and publish the new value.
     void updateZoneValue(aJsonObject * zone, long value);

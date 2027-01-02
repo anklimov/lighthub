@@ -55,8 +55,8 @@ int type2num(char *payload) {
 
 /*!
      \brief Constructor with definition of type and command
-     \param type - type of value (ST_???, ST_VOID by default) 
-     \param code - code of command (CMD_VOID by default)
+     \param _type - storage type (ST_VOID by default)
+     \param _code - command code (CMD_VOID by default)
 */
 itemCmd::itemCmd(uint8_t _type, uint8_t _code)
 {
@@ -70,8 +70,7 @@ itemCmd::itemCmd(uint8_t _type, uint8_t _code)
 
 /*!
      \brief Constructor with definition of FLOAT value in storage
-     \param float
-     \param type - type of value (ST_FLOAT or ST_FLOAT_CELSIUS or ST_FLOAT_FARENHEIT) - optional
+     \param val - value stored as ST_FLOAT
 */
 itemCmd::itemCmd(float val)
 {
@@ -84,7 +83,7 @@ itemCmd::itemCmd(float val)
 
 /*!
      \brief Constructor with loading value from Item
-     \param Item
+     \param item - source of the stored command and value
 */
 itemCmd::itemCmd(Item *item)
 {

@@ -47,7 +47,7 @@ public:
  * table: registers are polled periodically, mapped to item parameters and
  * fired as execution actions, and control commands are written back to the
  * registers. Last sent / last measured values are tracked per parameter in
- * the "@V" / "@S" marks to suppress redundant writes and re-executions.
+ * the `@V` / `@S` marks to suppress redundant writes and re-executions.
  *
  * JSON config (itemArg): [addr, "template", {params}]
  *  - addr: Modbus unit address;
@@ -57,6 +57,8 @@ public:
  *    reg/ir/coil/din (address), type, id (suffix code), map, def, prefetch.
  *
  * Register value types: i16, i32, u16, u32, i8h, i8l, u8h, u8l, x10, 100.
+ * A poll range fits at most 64 registers or 1024 bits. Both words of an
+ * i32/u32 value must be in the same response. i8h and i8l are signed.
  *
  * Ctrl: the subitem (template parameter name) takes priority, otherwise the
  * suffix code is matched against the "id" of the template parameters
@@ -70,7 +72,7 @@ public:
     /** @brief Links the channel item and attaches persistent storage. */
     void link(Item * _item){abstractOut::link(_item); if (_item) {store = (mbPersistent *) item->getPersistent(); } else store = NULL;};
 
-    /** @brief Creates persistent storage, loads the template config and prepares the @S marks. */
+    /** @brief Creates persistent storage, loads the template config and prepares the `@S` marks. */
     int Setup() override;
     /** @brief Sends queued (MB_NEED_SEND) parameter values, then polls the configured register lists and executes mapped actions. */
     int Poll(short cause) override;

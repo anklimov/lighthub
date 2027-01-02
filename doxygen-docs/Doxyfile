@@ -1,15 +1,28 @@
 # LightHub Doxyfile
-# Run from repo root:  doxygen doxygen-docs/Doxyfile
+# Run from repo root: python3 doxygen-docs/build.py
 
 PROJECT_NAME           = "LightHub"
-PROJECT_NUMBER         = 5.0.0
-PROJECT_BRIEF          = "Open-source smart home controller firmware"
-OUTPUT_DIRECTORY       = .
-INPUT                  = ../lighthub
+PROJECT_NUMBER         = 5.1.0
+PROJECT_BRIEF          = "Controller firmware, CAN protocol 1.1 and ESPHome component"
+OUTPUT_DIRECTORY       = doxygen-docs
+INPUT                  = doxygen-docs/main.md \
+                         lighthub \
+                         protocol/can_node.h protocol/can_ota.h protocol/can_upload.h \
+                         esphome/components/lighthub
 RECURSIVE              = YES
-MAINPAGE               = doxygen-docs/main.md
+USE_MDFILE_AS_MAINPAGE = doxygen-docs/main.md
 FILE_PATTERNS          = *.h *.cpp
-IMAGE_PATH             = .
+EXCLUDE_PATTERNS       = */modules/out_elevator.* */modules/out_humidifier.*
+STRIP_FROM_PATH        = .
+IMAGE_PATH             = doxygen-docs
+
+# Index optional APIs together without expanding the rest of the Arduino macros.
+MACRO_EXPANSION        = YES
+EXPAND_ONLY_PREDEF     = YES
+PREDEFINED             = PROGMEM= CANDRV OTA_ENABLE LH_CAN_OTA_APP \
+                         ROTARYENCODER SPRINKLER_ENABLE MERCURY_ENABLE UARTBRIDGE_ENABLE \
+                         USE_LIGHTHUB_RADIO USE_LIGHT USE_SWITCH USE_BUTTON \
+                         USE_BINARY_SENSOR USE_SENSOR USE_NUMBER
 
 EXTRACT_ALL            = YES
 EXTRACT_STATIC         = NO
@@ -20,14 +33,12 @@ HIDE_FRIEND_COMPOUNDS  = NO
 INTERNAL_DOCS          = YES
 INHERIT_DOCS           = YES
 CREATE_SUBDIRS         = NO
-CREATE_MEMBERS_SUBDIR  = NO
 TYPEDEF_HIDES_STRUCT   = NO
 OPTIMIZE_OUTPUT_FOR_C  = NO
 OPTIMIZE_OUTPUT_JAVA   = NO
 CALLER_GRAPH           = NO
 CALL_GRAPH             = NO
 HAVE_DOT               = NO
-TPLINK_LIB_PATH        =
 DISTRIBUTE_GROUP_DOC   = YES
 SUBGROUPING            = YES
 INLINE_INHERITED_MEMB  = NO
@@ -46,29 +57,19 @@ HTML_COLORSTYLE_HUE    = 220
 HTML_COLORSTYLE_SAT    = 100
 HTML_COLORSTYLE_GAMMA  = 80
 GENERATE_TREEVIEW      = YES
-USE_INLINE_TREES       = NO
 FULL_SIDEBAR           = NO
 HTML_DYNAMIC_SECTIONS  = YES
-LATEX_OUTPUT           = NO
 GENERATE_LATEX         = NO
-RTF_OUTPUT             = NO
 GENERATE_RTF           = NO
-MAN_OUTPUT             = NO
 GENERATE_MAN           = NO
-XML_OUTPUT             = NO
 GENERATE_XML           = NO
-DOCSET_BUNDLE_NAME     =
 GENERATE_DOCSET        = NO
 GENERATE_AUTOGEN_DEF   = NO
-GENERATE_PREDEFINED    = NO
 ALLEXTERNALS           = NO
-EXTERNALS_GROUPED      = YES
 CASE_SENSE_NAMES       = NO
 MAX_INITIALIZER_LINES  = 30
 SHOW_INCLUDE_FILES     = YES
 SHOW_GROUPED_MEMB_INC  = NO
-EXTERN_GROUPS          = NO
-SIZE_OF_SOURCES_INLINE = NO
 INLINE_INFO            = YES
 SORT_MEMBER_DOCS       = YES
 SORT_BRIEF_DOCS        = NO
@@ -84,10 +85,9 @@ WARN_IF_DOC_ERROR      = YES
 WARN_NO_PARAMDOC       = NO
 WARN_AS_ERROR          = NO
 WARN_FORMAT            = "$file:$line: $text"
-WARN_LOGFILE           = doxygen-warnings.log
+WARN_LOGFILE           = doxygen-docs/doxygen-warnings.log
 
 ALPHABETICAL_INDEX     = YES
-COLS_IN_ALPHA_INDEX    = 5
 IGNORE_PREFIX          =
 
 MARKDOWN_SUPPORT       = YES

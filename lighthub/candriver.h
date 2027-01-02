@@ -135,7 +135,7 @@ canDriver(){ready=false; controllerId=0; responseTimer=0; state=canState::stateU
  */
 uint8_t getMyId();
 /**
- * @brief Sends the status of a local item to the local controller ID.
+ * @brief Reports a local item's status with this controller as the source.
  * @param itemNum Item number to report.
  * @param cmd Command/parameters to report.
  * @param subItem Sub-item index, or NO_SUBITEM.
@@ -155,7 +155,7 @@ bool requestCapabilities(uint8_t devId);
 bool sendCapabilities();
 /**
  * @brief Sends an item command (or status) to a remote CAN device.
- * @param devID Target device ID.
+ * @param devID Target for a command, reporting device for a status.
  * @param itemID Target item ID.
  * @param cmd Command/parameters to send.
  * @param status true for a status report, false for a command.
@@ -197,14 +197,22 @@ bool salt(uint32_t salt);
  */
 bool lookupMAC();
 #ifdef NOIP
+/// Restart MAC lookup to refresh the configuration when the bus is idle.
 bool refreshConfig();
 #else
+/// Ask a configured remote application to fetch its configuration again.
 bool sendGet(uint8_t devId);
+/// Resolve the node MAC to a unique configured CAN address.
 int resolveNode(macAddress mac, uint8_t &id);
+/// Request one fragment of node information for the controller HTTP API.
 int readNodeFragment(macAddress mac, uint8_t id, uint16_t subject, uint8_t *out);
+/// Queue one LightSpot update frame without waiting for a response.
 bool sendOta(uint8_t id, const lightspot::Frame &frame);
+/// Send a session-scoped request and wait for its matching reply.
 int exchangeOta(uint8_t id, const lightspot::Frame &frame, uint16_t session, uint8_t *out);
+/// Route incoming update responses to the active transfer.
 void setUpload(uint8_t id, lightspot::Upload *upload);
+/// Publish transfer progress on the master's MQTT CAN event topic.
 void publishProgress(const char *job, uint8_t id, const char *stage, uint32_t verified);
 #endif
 /**
@@ -223,6 +231,7 @@ int  readFrame();
 /**
  * @brief Responds to a lookupMAC request with the device ID found by MAC.
  * @param mac MAC address of the queried device.
+ * @param info Optional discovery profile for the MQTT event; null for legacy requests.
  * @return true if the response frame was sent.
  */
 bool sendRemoteID(macAddress mac, const lighthub_protocol::LookupInfo *info = nullptr);
@@ -244,7 +253,7 @@ void Poll();
  * @param id Frame identifier.
  * @param packet Pointer to the received payload.
  * @param len Payload length in bytes.
- * @param rtr true if it was a remote-transmission request.
+ * @param rtr Remote-transmission requests are rejected; use itemQuery for status reads.
  * @return true if the frame was handled.
  */
 bool processPacket(canid_t id, datagram_t *packet, uint8_t len, bool rtr=false);

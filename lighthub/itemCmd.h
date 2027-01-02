@@ -419,6 +419,8 @@ public:
   uint8_t    getCmdParam();
   /**
    * Serialize the command and/or value to a text payload for MQTT.
+   * @param Buffer - destination for the text
+   * @param bufLen - destination capacity in bytes, including the terminator
    * @param sendFlags - FLAG_COMMAND and/or FLAG_PARAMETERS select what to print
    * @param scale100 - scale 0..255 values to 0..100
    */

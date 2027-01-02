@@ -10,16 +10,18 @@
 /**
  * @brief Hardware PWM output driver (config channel type CH_PWM = 3).
  *
- * Drives one or more pins with analogWrite() PWM. The number of
- * configured pins defines the color channel type:
+ * Drives PWM pins using LEDC on ESP32 and analogWrite() on other targets.
+ * Supported output configurations:
  * - 1 pin  - single PWM (percent) output;
- * - 3 pins - CH_RGB (3), R/G/B;
- * - 4 pins - CH_RGBW (1), R/G/B + white;
- * - 5 pins - CH_RGBWW (17), R/G/B + warm/white.
+ * - 3 pins - R/G/B;
+ * - 4 pins - R/G/B + white.
+ * Five-pin RGBWW is recognized by getChanType() but not driven by PixelCtrl().
  *
  * JSON config (item argument array):
  * @code
- * [3, [pin0, pin1, pin2, (pin3, (pin4))]]
+ * [3, 9]
+ * [3, [11, 12, 13]]
+ * [3, [11, 12, 13, 14]]
  * @endcode
  *
  * On Mega2560 the hardware PWM of timers 3 and 4 is reconfigured to a

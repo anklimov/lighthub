@@ -108,6 +108,7 @@ bool isTimeOver(uint32_t timestamp, uint32_t currTime, uint32_t time, uint32_t m
 //bool executeCommand(aJsonObject* cmd, int8_t toggle = -1, char* defCmd = NULL);
 /**
  * Execute a JSON command object with an empty itemCmd.
+ * @param cmd - JSON command or array of commands
  * @param toggle - 0: use icmd/ecmd, 1: use irev/erev, -1: no toggle
  */
 bool executeCommand(aJsonObject* cmd, int8_t toggle = -1);
@@ -118,7 +119,9 @@ bool executeCommand(aJsonObject* cmd, int8_t toggle = -1);
  *        icmd/irev/ecmd/erev/act fields, or a legacy string
  * @param toggle - 0: use icmd/ecmd, 1: use irev/erev, -1: no toggle
  * @param _itemCmd - itemCmd value to send when no command string is given
- * @param defaultItem/defaultEmit/defaultCan - fallback targets
+ * @param defaultItem - fallback item target
+ * @param defaultEmit - fallback MQTT topic
+ * @param defaultCan - fallback CAN target
  */
 bool executeCommand(aJsonObject* cmd, int8_t toggle, itemCmd _itemCmd, aJsonObject* defaultItem=NULL, aJsonObject* defaultEmit=NULL, aJsonObject* defaultCan = NULL);
 /** Map a number through a JSON map into an itemCmd. */

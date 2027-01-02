@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include "../protocol/lighthub_protocol.h"
 
-// Stateless CAN -> Studio bridge. No JSON tree or per-node storage.
+/// Format MQTT `$can` events for Studio without a JSON tree or per-node storage.
 namespace can_events {
 
 inline bool formatLookup(char *out, size_t size, const char *mac, bool known, uint8_t id,

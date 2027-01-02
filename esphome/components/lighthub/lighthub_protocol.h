@@ -1,7 +1,8 @@
 #pragma once
 
 /**
- * LightHub protocol 1.1 — transport-neutral wire definitions.
+ * @file lighthub_protocol.h
+ * @brief LightHub protocol 1.1 — transport-neutral wire definitions.
  *
  * This header is the single source of truth shared by LightHub firmware and
  * the ESPHome component. It uses fixed-width types only and does not depend
@@ -23,8 +24,8 @@ enum payloadType {
   itemCommand = 1,   /**< Item command (status=0) or status report (status=1). */
   lookupMAC = 2,     /**< MAC lookup request / assigned ID response. */
   configFrame = 3,   /**< Legacy streaming JSON config transfer. */
-  OTAFrame = 4,      /**< Reserved OTA frame type. */
-  auth = 5,          /**< Reserved authentication type. */
+  OTAFrame = 4,      /**< LightSpot node information and application transfer. */
+  auth = 5,          /**< LightSpot session authorization. */
   metric = 6,        /**< Metric value, e.g. uptime. */
   sysCmd = 7,        /**< System command. */
   rawPinCtrl = 8,    /**< Raw GPIO control. */
@@ -52,6 +53,7 @@ enum commandType {
   load = 4
 };
 
+/// Shared frame codecs and capability flags used by LightHub and ESPHome.
 namespace lighthub_protocol {
 
 static const uint8_t VERSION_MAJOR = 1;

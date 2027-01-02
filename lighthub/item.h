@@ -201,11 +201,6 @@ extern aJsonObject *items;
 /** Store the current measured temperature of a CH_THERMO item by name. */
 extern short thermoSetCurTemp(char *name, float t);
 
-/**
- * Translate a text payload to a command code.
- * @param payload - text command word ("ON", "HALT", ...), number or color
- * @return CMD_* code; CMD_VOID for plain numbers, CMD_UNKNOWN if unrecognized
- */
 int txt2cmd (char * payload);
 /**
  * Translate a subtopic text to a suffix code (index of suffix_P).
@@ -248,12 +243,14 @@ class Item
   /**
    * @brief Adopt an existing items-array element as this item.
    * @param obj - pointer to the item array inside the items object
+   * @param _items - containing items object (global #items by default)
    */
   Item(aJsonObject * obj, aJsonObject *_items = items);
   /**
    * @brief Create an item by CAN id (CANDRV builds).
    * @param num - CAN identifier of the item
    * @param subItem - default subItem id, optionally OR'ed with SUBITEM_IS_COMMAND
+   * @param _items - items object to search (global #items by default)
    */
   Item(uint16_t num, uint8_t subItem, aJsonObject *_items = items);
   /** Destructor: releases the driver if it is not shared with another item. */
@@ -282,12 +279,16 @@ class Item
   /**
    * Parse a text payload (command word, number, color, optional
    * "token@command" authorization prefix) and route it to Ctrl(itemCmd, ...).
+   * @param payload - mutable text to parse
+   * @param subItem - optional subchannel name
    * @param remoteID - if non-zero, forward the command to that remote node via CAN
    */
   int Ctrl(char * payload,  char * subItem=NULL, int remoteID = 0);
   /**
    * Forward a command to a remote LightHub node over CAN.
-   * @param cmd - command to send, @param remoteID - target node id
+   * @param cmd - command to send
+   * @param remoteID - target node id
+   * @param subItem - optional subchannel name
    * @param authToken - optional authorization token
    */
   int remoteCtrl(itemCmd cmd, int remoteID, char* subItem=NULL, char * authToken=NULL);
@@ -335,9 +336,10 @@ class Item
   int Poll(int cause);
   /**
    * Publish current command/value/flags to MQTT.
+   * Defers the publish (sets a pending flag) if the network is busy or RAM is low.
    * @param sendFlags - FLAG_COMMAND/FLAG_PARAMETERS/FLAG_FLAGS and
    *        FLAG_SEND_IMMEDIATE/FLAG_SEND_DEFFERED options
-   * Defers the publish (sets a pending flag) if the network is busy or RAM is low.
+   * @param subItem - optional subchannel name
    */
   int SendStatus(long sendFlags, char * subItem=NULL);
   /** Publish the given status to MQTT immediately without deferral. */
@@ -353,14 +355,17 @@ class Item
   /** Toggle the channel ON/OFF. */
   inline int Toggle(){return Ctrl(itemCmd(ST_VOID,CMD_TOGGLE));};
   /**
-   * Arm a delayed command: execute `cmd`'s command code after the delay
-   * stored in cmd parameter (ms). @param authorized - stored with the timer.
+   * Arm a delayed command.
+   * @param cmd - command with the delay in milliseconds as its parameter
+   * @param authorized - authorization state stored with the timer
    */
   int scheduleCommand(itemCmd cmd, bool authorized);
   /**
    * Arm the opposite command after the given delay (momentary action):
    * e.g. CMD_ON -> CMD_OFF after N ms, CMD_XON -> CMD_XOFF, etc.
+   * @param cmd - initial command with the delay in milliseconds
    * @param isActiveNow - current activity state of the channel
+   * @param authorized - authorization state for the delayed command
    */
   int scheduleOppositeCommand(itemCmd cmd,short isActiveNow,bool authorized);
   /** @return the scheduled command code (CMD_*), 0 if nothing is armed. */

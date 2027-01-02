@@ -47,6 +47,7 @@ protected:
     /**
      * Publish an integer value to a topic as a retained MQTT message.
      * @param topic - full topic or a name to be prefixed with the T_OUT topic
+     * @param value - integer payload to publish
      * @param subtopic - optional subtopic/suffix appended to the topic
      */
 int publishTopic(const char* topic, long value, const char* subtopic = NULL);

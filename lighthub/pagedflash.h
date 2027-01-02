@@ -3,8 +3,8 @@
 #include <stdint.h>
 #include <string.h>
 
-// One contiguous JSON file, two alternating slots for partial LHC3 updates.
-// Offsets are relative to the device's flash base.
+/// One contiguous JSON file and two alternating slots for partial LHC3 updates.
+/// Offsets are relative to the device's flash base.
 namespace pagedflash {
 struct Header {
     uint32_t magic, generation, length, crc;

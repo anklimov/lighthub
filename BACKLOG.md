@@ -64,8 +64,8 @@ Deferred audit IDs: 1.10; 2.12–2.13, 2.16–2.24; 3.01–3.04, 3.06–3.07, 3.
   Baseline: `documentation/reference/dokuwiki-2026-10-02/` + audited RU docs.
 - **DOC-WIKI** — Sync the lazyhome.ru dokuwiki with the repo (CAN 50 kbit/s, sprinkler DRY
   features, rotary encoder, new channel types).
-- **DOC-SITE** — lighthub.github.io: push, optional CI regeneration of Doxygen on code
-  changes.
+- **DOC-SITE** — [Doxygen](https://anklimov.github.io/doxygen/) updated for 5.1.0.
+  Optional: regenerate the reference in CI when firmware, CAN or ESPHome APIs change.
 
 ## Release v5.1.0 — remaining bench checks
 

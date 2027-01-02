@@ -69,7 +69,7 @@ public:
  * @endcode
  * - PID params array, trailing elements are optional: kP, kI, kD,
  *   dT (sample time, sec), alarmTO (input-failure timeout, sec,
- *   default 600 s), alarmVal (forced output value applied on alarm),
+ *   default 600 s, 0 disables the timeout), alarmVal (forced output value applied on alarm),
  *   outMin, outMax (output limits, default 0..255). A negative kP
  *   selects REVERSE direction.
  * - The initial setpoint is taken from the item "val" entry

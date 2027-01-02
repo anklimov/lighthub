@@ -2,6 +2,7 @@
 
 #include "lighthub_protocol.h"
 
+/// Read and validate LightSpot node information for the controller HTTP API.
 namespace can_node {
 constexpr uint16_t first = 0xFF10, last = first + 11;
 constexpr uint32_t minCapacity = 107520, maxCapacity = 490496, pageSize = 1024;
@@ -19,8 +20,8 @@ inline uint16_t word(const uint8_t *p) {
     return p[0] | (uint16_t(p[1]) << 8);
 }
 
-// Each request carries the MAC. Check it again after collecting fragments
-// so that a transition between application and boot cannot mix their data.
+/// Collect node information and recheck identity so a reboot cannot mix
+/// fragments from the application and the bootloader.
 template<class Exchange>
 int query(const uint8_t mac[6], Node &node, Exchange exchange) {
     uint8_t identity[8], data[8];

@@ -4,8 +4,8 @@
 
 namespace lightspot {
 
-// Single forward-only LHFW reader. Only the current CAN frame is retained
-// for retransmission. All timers use unsigned differences (millis wrap).
+/// Forward-only LHFW reader on the CAN master. Only the current CAN frame is
+/// retained for retransmission. Timers use unsigned differences across millis() wrap.
 struct Upload {
     enum Phase { Header, Authorizing, CRC, Waiting, Reading, Skipping, Verifying, Trial, Failed };
     Phase phase;
@@ -16,6 +16,7 @@ struct Upload {
     Frame tx;
     const char *error;
 
+    /// Reset the transfer, copy the operator proof and start reading the manifest.
     void start(uint16_t sid, uint32_t size, const uint8_t *signature, uint32_t now) {
         *this = {};
         session = sid;
@@ -28,6 +29,7 @@ struct Upload {
         uint32_t end = (page + 1u) * 1024;
         return end < length ? end : length;
     }
+    /// Check the LHFW layout and length. This is not a signature check.
     bool valid() {
         using lighthub_protocol::readLe32;
         length = readLe32(header + 20);
